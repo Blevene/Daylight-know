@@ -354,3 +354,63 @@ def test_fail_fast_drains_full_queue_without_deadlock(
     assert result.processed_papers == []
     assert result.stats.failed >= 5
     assert any("5 consecutive" in r.message for r in caplog.records)
+
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from digest_pipeline.ingest_worker import (
+    EXIT_CHROMA_ERROR,
+    _deserialize_paper,
+    _serialize_paper,
+    ingest_papers,
+    ingest_papers_subprocess,
+)
+
+
+def test_paper_json_roundtrip(tmp_path):
+    pdf = tmp_path / "p.pdf"
+    p = _make_paper("2603.00500", pdf_path=pdf)
+    p.categories = ["cs.AI", "cs.LG"]
+    p.upvotes = 42
+    p.fields_of_study = ["Computer Science"]
+
+    restored = _deserialize_paper(_serialize_paper(p))
+    assert restored == p
+
+
+@patch("digest_pipeline.ingest_worker.subprocess.run")
+def test_ingest_papers_subprocess_maps_ids_back_to_original_papers(
+    mock_run, make_settings, tmp_path
+):
+    p1 = _make_paper("2603.00501", pdf_path=tmp_path / "1.pdf")
+    p2 = _make_paper("2603.00502", pdf_path=tmp_path / "2.pdf")
+    settings = _settings(make_settings, tmp_path, pipeline_ingest_subprocess=True)
+
+    def _fake_worker(cmd, check=False):
+        out_idx = cmd.index("--output") + 1
+        out_path = Path(cmd[out_idx])
+        out_path.write_text(json.dumps({"processed_paper_ids": ["2603.00501"], "stats": {}}))
+        return subprocess.CompletedProcess(cmd, 0)
+
+    mock_run.side_effect = _fake_worker
+
+    result = ingest_papers_subprocess([p1, p2], settings)
+    assert result == [p1]
+    assert result[0] is p1  # exact object reference & pdf_path preserved
+
+
+@patch("digest_pipeline.ingest_worker.subprocess.run")
+def test_ingest_papers_subprocess_exits_1_on_chroma_error_code_2(
+    mock_run, make_settings, tmp_path
+):
+    p1 = _make_paper("2603.00503")
+    settings = _settings(make_settings, tmp_path, pipeline_ingest_subprocess=True)
+    mock_run.return_value = subprocess.CompletedProcess([], EXIT_CHROMA_ERROR)
+
+    with pytest.raises(SystemExit) as exc_info:
+        ingest_papers([p1], settings)
+    assert exc_info.value.code == 1
