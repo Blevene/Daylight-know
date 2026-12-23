@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -71,13 +71,22 @@ class Settings(BaseSettings):
     # ── Pipeline performance ─────────────────────────────────
     pipeline_ingest_workers: int = Field(default=4)
     pipeline_ingest_subprocess: bool = Field(default=True)
-    pipeline_ingest_queue_size: int = Field(default=0)
+    pipeline_ingest_queue_size: int = Field(default=0, ge=0)
     pipeline_postprocess_parallel: bool = Field(default=True)
 
     # ── Ingestion ledger & chunking ──────────────────────────
     ingestion_ledger_path: Path = Field(default=Path("./data/ingestion_ledger.db"))
-    chunk_target_tokens: int = Field(default=220)
-    chunk_max_tokens: int = Field(default=250)
+    chunk_target_tokens: int = Field(default=220, ge=1, le=254)
+    chunk_max_tokens: int = Field(default=250, ge=1, le=254)
+
+    @model_validator(mode="after")
+    def _validate_chunk_token_bounds(self) -> Settings:
+        if self.chunk_target_tokens > self.chunk_max_tokens:
+            raise ValueError(
+                f"chunk_target_tokens ({self.chunk_target_tokens}) must be <= "
+                f"chunk_max_tokens ({self.chunk_max_tokens})"
+            )
+        return self
 
     # ── Interest-based ranking (pipeline-wide) ───────────────
     interest_profile: str = Field(default="")

@@ -411,3 +411,87 @@ def test_ingest_papers_subprocess_exits_1_on_chroma_error_code_2(
     with pytest.raises(SystemExit) as exc_info:
         ingest_papers([p1], settings)
     assert exc_info.value.code == 1
+
+
+@patch("digest_pipeline.ingest.store_unparseable")
+@patch("digest_pipeline.ingest.store_chunks", side_effect=VectorStoreError("store broken"))
+@patch("digest_pipeline.ingest.chunk_text_with_stats")
+@patch("digest_pipeline.ingest.extract_text")
+@patch("digest_pipeline.ingest._get_chunker")
+@patch("digest_pipeline.ingest.get_minilm_token_counter")
+@patch("digest_pipeline.ingest.PersistentMiniLMEmbedder")
+@patch("digest_pipeline.ingest.check_existing_papers", return_value={})
+@patch("digest_pipeline.ingest._get_collection")
+def test_unparseable_paper_does_not_reset_consecutive_failures(
+    mock_get_coll,
+    mock_check,
+    mock_emb_cls,
+    mock_tok,
+    mock_chunker,
+    mock_extract,
+    mock_chunk_stats,
+    mock_store,
+    mock_store_unp,
+    make_settings,
+    tmp_path,
+    caplog,
+):
+    settings = _settings(make_settings, tmp_path, pipeline_ingest_workers=1)
+    # 3 failing ready papers, then 1 unparseable PDF, then 2 failing ready papers, then 3 more ->
+    # unparseable must NOT reset the streak, so fail-fast triggers at failure #5 (not #8).
+    pdf = tmp_path / "scan.pdf"
+    pdf.write_bytes(b"scan")
+    papers = [
+        _make_paper("2603.00601", abstract="t1"),
+        _make_paper("2603.00602", abstract="t2"),
+        _make_paper("2603.00603", abstract="t3"),
+        _make_paper("2603.00604", pdf_path=pdf),
+        _make_paper("2603.00605", abstract="t5"),
+        _make_paper("2603.00606", abstract="t6"),
+        _make_paper("2603.00607", abstract="t7"),
+        _make_paper("2603.00608", abstract="t8"),
+    ]
+    mock_emb = MagicMock()
+    mock_emb.warmup.return_value = 0.01
+    mock_emb.embed.return_value = [[0.1] * 384]
+    mock_emb_cls.return_value = mock_emb
+    mock_extract.return_value = ExtractionResult("2603.00604", "", False)
+    mock_chunk_stats.return_value = ([TextChunk("c0", 0)], 1)
+
+    with caplog.at_level(logging.CRITICAL, logger="digest_pipeline.ingest"):
+        result = ingest_papers_in_process(papers, settings)
+
+    assert result.stats.failed == 5
+    assert any("5 consecutive" in r.message for r in caplog.records)
+
+
+@patch("digest_pipeline.ingest_worker.subprocess.run")
+def test_ingest_papers_subprocess_redacts_secrets_from_manifest(mock_run, make_settings, tmp_path):
+    p1 = _make_paper("2603.00701")
+    settings = _settings(
+        make_settings,
+        tmp_path,
+        pipeline_ingest_subprocess=True,
+        llm_api_key="super-secret-llm-key",
+        smtp_password="super-secret-smtp-pw",
+        huggingface_token="hf-secret-token",
+        openalex_api_key="oa-secret-key",
+    )
+    captured_input = {}
+
+    def _fake_worker(cmd, check=False):
+        in_path = Path(cmd[cmd.index("--input") + 1])
+        out_path = Path(cmd[cmd.index("--output") + 1])
+        captured_input["payload"] = json.loads(in_path.read_text(encoding="utf-8"))
+        out_path.write_text(json.dumps({"processed_paper_ids": ["2603.00701"], "stats": {}}))
+        return subprocess.CompletedProcess(cmd, 0)
+
+    mock_run.side_effect = _fake_worker
+
+    ingest_papers_subprocess([p1], settings)
+
+    serialized = captured_input["payload"]["settings"]
+    assert serialized["llm_api_key"] == ""
+    assert serialized["smtp_password"] == ""
+    assert serialized["huggingface_token"] == ""
+    assert serialized["openalex_api_key"] == ""

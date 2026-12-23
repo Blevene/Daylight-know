@@ -76,6 +76,14 @@ def is_record_current(
     embedder_version: str,
 ) -> bool:
     """Return True if *record* already satisfies the current paper content and config."""
+    # Never downgrade an already-stored full-text PDF to an abstract on a transient
+    # PDF download or read failure.
+    if (
+        record.status == "stored"
+        and record.content_fingerprint.startswith("pdf:")
+        and fingerprint.startswith("abstract:")
+    ):
+        return True
     if record.content_fingerprint != fingerprint:
         return False
     if record.status == "unparseable":

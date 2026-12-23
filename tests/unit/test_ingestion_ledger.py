@@ -134,3 +134,22 @@ def test_is_record_current_rules(tmp_path):
     assert not is_record_current(
         unparseable, fingerprint="pdf:new", chunker_version="v2", embedder_version="e1"
     )
+
+
+def test_is_record_current_does_not_downgrade_stored_pdf_to_abstract(tmp_path):
+    db = tmp_path / "ledger.db"
+    with IngestionLedger(db) as ledger:
+        stored_pdf = ledger.upsert(
+            canonical_paper_id="p_pdf",
+            storage_paper_id="p_pdf",
+            source="arxiv",
+            content_fingerprint="pdf:abc123",
+            chunker_version="v2",
+            embedder_version="e1",
+            chunk_count=20,
+            status="stored",
+        )
+    # Transient PDF download failure yields an abstract fingerprint; must NOT overwrite full PDF
+    assert is_record_current(
+        stored_pdf, fingerprint="abstract:xyz", chunker_version="v2", embedder_version="e1"
+    )

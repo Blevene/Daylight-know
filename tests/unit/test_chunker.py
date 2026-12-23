@@ -110,3 +110,14 @@ def test_chunk_text_with_stats_returns_normalized_and_raw_count(mock_get_chunker
     assert raw_count == 3
     assert len(chunks) == 1
     assert chunks[0].chunk_index == 0
+
+
+def test_normalize_chunks_merges_prose_starting_with_section_words():
+    spans = [
+        "We evaluated the model on three benchmarks.",
+        "Results show that our method improves accuracy by 5%.",
+        "Experiments demonstrate consistent gains across datasets.",
+        "Methods that rely on static graphs underperform here.",
+    ]
+    merged = normalize_chunks(spans, target_tokens=100, max_tokens=120, token_counter=_word_count)
+    assert len(merged) == 1

@@ -27,6 +27,7 @@ from digest_pipeline.fetcher import Paper
 logger = logging.getLogger(__name__)
 
 EXIT_CHROMA_ERROR = 2
+_REDACTED_SETTING_KEYS = ("llm_api_key", "smtp_password", "huggingface_token", "openalex_api_key")
 
 
 def _serialize_paper(paper: Paper) -> dict[str, Any]:
@@ -78,8 +79,13 @@ def ingest_papers_subprocess(papers: list[Paper], settings: Settings) -> list[Pa
         in_path = tmp / "input.json"
         out_path = tmp / "output.json"
 
+        settings_dict = settings.model_dump(mode="json")
+        for secret_key in _REDACTED_SETTING_KEYS:
+            if secret_key in settings_dict:
+                settings_dict[secret_key] = ""
+
         payload = {
-            "settings": settings.model_dump(mode="json"),
+            "settings": settings_dict,
             "papers": [_serialize_paper(p) for p in papers],
         }
         in_path.write_text(json.dumps(payload), encoding="utf-8")

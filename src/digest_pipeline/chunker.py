@@ -26,14 +26,20 @@ _EMBEDDING_MODEL = "minishlab/potion-base-32M"
 DEFAULT_TARGET_TOKENS = 220
 DEFAULT_MAX_TOKENS = 250
 
-_SECTION_HEADING_RE = re.compile(
-    r"^(?:#{1,6}\s+\S|"
-    r"(?:\d+(?:\.\d+)*\.?\s+|(?:[IVXLCDM]+)\.\s+)?"
+_SECTION_KEYWORDS = (
     r"(?:abstract|introduction|background|related\s+work|preliminaries|"
     r"methodology|methods?|approach|experiments?|evaluation|results?|"
-    r"discussion|limitations?|conclusions?|acknowledgments?|references|appendix)\b)",
+    r"discussion|limitations?|conclusions?|acknowledgments?|references|appendix)"
+)
+_EXPLICIT_HEADING_RE = re.compile(
+    rf"^(?:#{{1,6}}\s+\S|(?:\d+(?:\.\d+)*\.?\s+|(?:[IVXLCDM]+)\.\s+){_SECTION_KEYWORDS}\b)",
     re.IGNORECASE,
 )
+_BARE_HEADING_RE = re.compile(
+    rf"^{_SECTION_KEYWORDS}(?:\s*[:\-–—]?\s*(?:[A-Za-z0-9&/\-]+\s*){{0,3}})?$",
+    re.IGNORECASE,
+)
+_MAX_BARE_HEADING_CHARS = 60
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 
 # Module-level singleton — avoids re-downloading the embedding model on every call.
@@ -77,10 +83,14 @@ class TextChunk:
 
 def _is_section_heading(text: str) -> bool:
     """Return True if the first non-empty line of *text* looks like a section heading."""
-    first_line = text.lstrip().splitlines()[0].strip() if text.strip() else ""
+    first_line = text.lstrip().partition("\n")[0].strip() if text.strip() else ""
     if not first_line:
         return False
-    return bool(_SECTION_HEADING_RE.match(first_line))
+    if _EXPLICIT_HEADING_RE.match(first_line):
+        return True
+    if len(first_line) > _MAX_BARE_HEADING_CHARS or first_line.endswith((".", "!", "?")):
+        return False
+    return bool(_BARE_HEADING_RE.match(first_line))
 
 
 def _slice_by_chars(

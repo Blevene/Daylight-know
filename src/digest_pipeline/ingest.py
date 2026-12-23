@@ -578,7 +578,6 @@ def ingest_papers_in_process(papers: list[Paper], settings: Settings) -> Ingesti
                             status="unparseable",
                         )
                         stats.unparseable += 1
-                        consecutive_failures = 0
                         total_s = item.extract_s + item.chunk_s + embed_s + upsert_s
                         logger.info(
                             "Paper %s: status=unparseable raw_chunks=%d chunks=0 "
