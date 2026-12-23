@@ -5,7 +5,12 @@ from datetime import datetime, timezone
 
 from digest_pipeline.chunker import TextChunk
 from digest_pipeline.fetcher import Paper
-from digest_pipeline.vectorstore import store_chunks, store_unparseable
+from digest_pipeline.vectorstore import (
+    check_existing_papers,
+    delete_ids,
+    store_chunks,
+    store_unparseable,
+)
 
 
 def _make_paper(**overrides) -> Paper:
@@ -57,9 +62,6 @@ def test_store_unparseable_uses_passed_collection(mock_get_coll, make_settings):
 
     mock_get_coll.assert_not_called()
     mock_coll.upsert.assert_called_once()
-
-
-from digest_pipeline.vectorstore import check_existing_papers, delete_ids
 
 
 def test_store_chunks_passes_explicit_embeddings(make_settings):

@@ -1,15 +1,27 @@
 """Tests for the decoupled producer/consumer ingestion engine."""
 
+import json
 import logging
+import subprocess
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from digest_pipeline.chunker import TextChunk, chunker_version
 from digest_pipeline.embedder import EMBEDDER_VERSION
 from digest_pipeline.extractor import ExtractionResult
 from digest_pipeline.fetcher import Paper
 from digest_pipeline.ingest import ingest_papers_in_process
+from digest_pipeline.ingest_worker import (
+    EXIT_CHROMA_ERROR,
+    _deserialize_paper,
+    _serialize_paper,
+    ingest_papers,
+    ingest_papers_subprocess,
+)
 from digest_pipeline.ingestion_ledger import (
     LEGACY_CHUNKER_VERSION,
     IngestionLedger,
@@ -354,21 +366,6 @@ def test_fail_fast_drains_full_queue_without_deadlock(
     assert result.processed_papers == []
     assert result.stats.failed >= 5
     assert any("5 consecutive" in r.message for r in caplog.records)
-
-
-import json
-import subprocess
-from pathlib import Path
-
-import pytest
-
-from digest_pipeline.ingest_worker import (
-    EXIT_CHROMA_ERROR,
-    _deserialize_paper,
-    _serialize_paper,
-    ingest_papers,
-    ingest_papers_subprocess,
-)
 
 
 def test_paper_json_roundtrip(tmp_path):

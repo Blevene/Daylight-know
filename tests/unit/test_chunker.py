@@ -3,7 +3,12 @@
 import threading
 from unittest.mock import patch, MagicMock
 
-from digest_pipeline.chunker import _get_chunker
+from digest_pipeline.chunker import (
+    _get_chunker,
+    chunk_text_with_stats,
+    chunker_version,
+    normalize_chunks,
+)
 
 
 @patch("digest_pipeline.chunker.StaticModel.from_pretrained")
@@ -37,13 +42,6 @@ def test_get_chunker_concurrent_calls_create_single_instance(
     mock_model.assert_called_once()
 
     mod._chunker = None  # cleanup
-
-
-from digest_pipeline.chunker import (
-    chunk_text_with_stats,
-    chunker_version,
-    normalize_chunks,
-)
 
 
 def _word_count(text: str) -> int:
