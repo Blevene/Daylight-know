@@ -70,7 +70,14 @@ class Settings(BaseSettings):
 
     # ── Pipeline performance ─────────────────────────────────
     pipeline_ingest_workers: int = Field(default=4)
+    pipeline_ingest_subprocess: bool = Field(default=True)
+    pipeline_ingest_queue_size: int = Field(default=0)
     pipeline_postprocess_parallel: bool = Field(default=True)
+
+    # ── Ingestion ledger & chunking ──────────────────────────
+    ingestion_ledger_path: Path = Field(default=Path("./data/ingestion_ledger.db"))
+    chunk_target_tokens: int = Field(default=220)
+    chunk_max_tokens: int = Field(default=250)
 
     # ── Interest-based ranking (pipeline-wide) ───────────────
     interest_profile: str = Field(default="")

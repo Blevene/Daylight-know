@@ -47,6 +47,7 @@ def e2e_settings(tmp_path, stub_llm) -> Settings:
         llm_max_tokens=4096,
         chroma_persist_dir=tmp_path / "chromadb",
         chroma_collection="e2e_test",
+        ingestion_ledger_path=tmp_path / "ingestion_ledger.db",
         smtp_user="test",
         smtp_password="test",
         email_from="e2e@test.com",
