@@ -146,10 +146,7 @@ def _postprocess(
 
     if settings.pipeline_postprocess_parallel and len(tasks) > 1:
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(tasks)) as executor:
-            future_to_name = {
-                executor.submit(fn, papers, settings): name
-                for name, fn in tasks
-            }
+            future_to_name = {executor.submit(fn, papers, settings): name for name, fn in tasks}
             for future in concurrent.futures.as_completed(future_to_name):
                 name = future_to_name[future]
                 try:
@@ -197,9 +194,11 @@ def run(settings: Settings | None = None) -> None:
 
     # ── Step 1: Fetch papers from all enabled sources ───────────
     # Always fetch the full pool; ranking happens after storage.
-    arxiv_fetch_size = settings.arxiv_fetch_pool if (
-        settings.interest_profile or settings.interest_keywords
-    ) else settings.arxiv_max_results
+    arxiv_fetch_size = (
+        settings.arxiv_fetch_pool
+        if (settings.interest_profile or settings.interest_keywords)
+        else settings.arxiv_max_results
+    )
 
     papers = fetch_papers(settings, max_results=arxiv_fetch_size)
 
@@ -271,7 +270,9 @@ def run(settings: Settings | None = None) -> None:
 
     if arxiv_papers:
         ranked_arxiv = rank_papers(arxiv_papers, settings, max_results=settings.arxiv_max_results)
-        logger.info("arXiv: %d stored, %d selected for digest.", len(arxiv_papers), len(ranked_arxiv))
+        logger.info(
+            "arXiv: %d stored, %d selected for digest.", len(arxiv_papers), len(ranked_arxiv)
+        )
         digest_papers.extend(ranked_arxiv)
 
     digest_papers.extend(hf_papers)
@@ -284,7 +285,9 @@ def run(settings: Settings | None = None) -> None:
             interest_keywords=settings.openalex_interest_keywords or settings.interest_keywords,
             max_results=settings.openalex_max_results,
         )
-        logger.info("OpenAlex: %d stored, %d selected for digest.", len(oa_papers_stored), len(ranked_oa))
+        logger.info(
+            "OpenAlex: %d stored, %d selected for digest.", len(oa_papers_stored), len(ranked_oa)
+        )
         digest_papers.extend(ranked_oa)
 
     if not digest_papers:
@@ -294,12 +297,12 @@ def run(settings: Settings | None = None) -> None:
     processed_papers = digest_papers
 
     # ── Step 6: Post-processing (parallel or sequential) ──────
-    summaries, implications, critiques, eli5_results = _postprocess(
-        processed_papers, settings
-    )
+    summaries, implications, critiques, eli5_results = _postprocess(processed_papers, settings)
 
     # ── Step 8: Assemble & send ─────────────────────────────────
-    analyses = _build_analyses(processed_papers, summaries, implications, critiques, eli5=eli5_results)
+    analyses = _build_analyses(
+        processed_papers, summaries, implications, critiques, eli5=eli5_results
+    )
 
     send_digest(
         analyses,

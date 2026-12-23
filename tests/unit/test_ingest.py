@@ -44,12 +44,12 @@ def _make_paper(paper_id="2603.00001", abstract="Some abstract.", pdf_path=None,
 
 
 def _settings(make_settings, tmp_path, **overrides):
-    defaults = dict(
-        ingestion_ledger_path=tmp_path / "ledger.db",
-        chroma_persist_dir=tmp_path / "chroma",
-        pipeline_ingest_subprocess=False,
-        pipeline_ingest_workers=2,
-    )
+    defaults = {
+        "ingestion_ledger_path": tmp_path / "ledger.db",
+        "chroma_persist_dir": tmp_path / "chroma",
+        "pipeline_ingest_subprocess": False,
+        "pipeline_ingest_workers": 2,
+    }
     defaults.update(overrides)
     return make_settings(**defaults)
 
@@ -68,7 +68,9 @@ def test_all_ledger_hits_never_open_chroma_and_keep_digest_eligibility(
             storage_paper_id="2603.00001",
             source="arxiv",
             content_fingerprint=compute_content_fingerprint(p1),
-            chunker_version=chunker_version(settings.chunk_target_tokens, settings.chunk_max_tokens),
+            chunker_version=chunker_version(
+                settings.chunk_target_tokens, settings.chunk_max_tokens
+            ),
             embedder_version=EMBEDDER_VERSION,
             chunk_count=3,
             status="stored",
@@ -78,7 +80,9 @@ def test_all_ledger_hits_never_open_chroma_and_keep_digest_eligibility(
             storage_paper_id="2603.00002",
             source="arxiv",
             content_fingerprint=compute_content_fingerprint(p2),
-            chunker_version=chunker_version(settings.chunk_target_tokens, settings.chunk_max_tokens),
+            chunker_version=chunker_version(
+                settings.chunk_target_tokens, settings.chunk_max_tokens
+            ),
             embedder_version=EMBEDDER_VERSION,
             chunk_count=0,
             status="unparseable",
@@ -401,9 +405,7 @@ def test_ingest_papers_subprocess_maps_ids_back_to_original_papers(
 
 
 @patch("digest_pipeline.ingest_worker.subprocess.run")
-def test_ingest_papers_subprocess_exits_1_on_chroma_error_code_2(
-    mock_run, make_settings, tmp_path
-):
+def test_ingest_papers_subprocess_exits_1_on_chroma_error_code_2(mock_run, make_settings, tmp_path):
     p1 = _make_paper("2603.00503")
     settings = _settings(make_settings, tmp_path, pipeline_ingest_subprocess=True)
     mock_run.return_value = subprocess.CompletedProcess([], EXIT_CHROMA_ERROR)

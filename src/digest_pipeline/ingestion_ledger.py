@@ -14,8 +14,11 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TypeVar
 
 from digest_pipeline.fetcher import Paper
+
+_LedgerT = TypeVar("_LedgerT", bound="IngestionLedger")
 
 LEGACY_CHUNKER_VERSION = "legacy"
 
@@ -90,10 +93,7 @@ def is_record_current(
         return True
     if record.chunker_version == LEGACY_CHUNKER_VERSION:
         return True
-    return (
-        record.chunker_version == chunker_version
-        and record.embedder_version == embedder_version
-    )
+    return record.chunker_version == chunker_version and record.embedder_version == embedder_version
 
 
 class IngestionLedger:
@@ -123,7 +123,7 @@ class IngestionLedger:
         )
         self._conn.commit()
 
-    def __enter__(self) -> IngestionLedger:
+    def __enter__(self: _LedgerT) -> _LedgerT:
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:

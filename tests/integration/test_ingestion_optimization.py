@@ -81,11 +81,21 @@ def test_overlapping_runs_skip_reembedding_while_preserving_digest_eligibility(
     """Run 2 skips already-ingested papers while returning them for digest selection."""
     pdf1 = _make_pdf(
         tmp_path / "p1.pdf",
-        [[f"Paragraph {i}: attention scaling laws and neural language modeling." for i in range(15)]],
+        [
+            [
+                f"Paragraph {i}: attention scaling laws and neural language modeling."
+                for i in range(15)
+            ]
+        ],
     )
     pdf2 = _make_pdf(
         tmp_path / "p2.pdf",
-        [[f"Paragraph {i}: diffusion models for scientific protein structure prediction." for i in range(15)]],
+        [
+            [
+                f"Paragraph {i}: diffusion models for scientific protein structure prediction."
+                for i in range(15)
+            ]
+        ],
     )
     papers = [_paper("2603.90001", pdf1), _paper("2603.90002", pdf2)]
 
@@ -170,7 +180,12 @@ def test_subprocess_isolation_persists_chroma_and_ledger_durably(make_settings, 
     """Subprocess ingestion returns original Paper objects and commits Chroma + ledger durably."""
     pdf_path = _make_pdf(
         tmp_path / "subproc.pdf",
-        [[f"Subprocess line {i}: verifying isolated child process writes durably." for i in range(12)]],
+        [
+            [
+                f"Subprocess line {i}: verifying isolated child process writes durably."
+                for i in range(12)
+            ]
+        ],
     )
     paper = _paper("2603.90020", pdf_path)
     settings = make_settings(

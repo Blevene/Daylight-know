@@ -1,11 +1,13 @@
 """Shared fixtures for E2E pipeline tests."""
 
 import json
+from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
-from pathlib import Path
-from datetime import datetime, timezone
 
+from digest_pipeline import pipeline as pipeline_mod
+from digest_pipeline import seen_papers as seen_papers_mod
 from digest_pipeline.config import Settings
 from digest_pipeline.fetcher import Paper
 from tests.stub_llm_server import StubConfig, StubLLMServer
@@ -38,7 +40,18 @@ def stub_llm():
 
 
 @pytest.fixture
-def e2e_settings(tmp_path, stub_llm) -> Settings:
+def e2e_settings(tmp_path, stub_llm, monkeypatch) -> Settings:
+    seen_path = tmp_path / "seen_papers.json"
+    monkeypatch.setattr(
+        pipeline_mod,
+        "load_seen",
+        lambda path=seen_path: seen_papers_mod.load_seen(path),
+    )
+    monkeypatch.setattr(
+        pipeline_mod,
+        "save_seen",
+        lambda seen, path=seen_path, **kwargs: seen_papers_mod.save_seen(seen, path, **kwargs),
+    )
     return Settings(
         _env_file=None,
         llm_api_key="test-key",
@@ -53,9 +66,9 @@ def e2e_settings(tmp_path, stub_llm) -> Settings:
         email_from="e2e@test.com",
         email_to="recipient@test.com",
         dry_run=True,
-        github_enabled=False,
         postprocessing_implications=True,
         postprocessing_critiques=True,
+        postprocessing_eli5=True,
     )
 
 
@@ -64,15 +77,15 @@ def make_paper():
     """Factory for creating Paper objects."""
 
     def _make(pdf_path: Path | None = None, **overrides) -> Paper:
-        defaults = dict(
-            paper_id="2401.00001",
-            title="Test Paper",
-            authors=["Alice"],
-            abstract="Abstract text about machine learning.",
-            url="https://arxiv.org/abs/2401.00001",
-            published=datetime(2025, 1, 15, tzinfo=timezone.utc),
-            pdf_path=pdf_path,
-        )
+        defaults = {
+            "paper_id": "2401.00001",
+            "title": "Test Paper",
+            "authors": ["Alice"],
+            "abstract": "Abstract text about machine learning.",
+            "url": "https://arxiv.org/abs/2401.00001",
+            "published": datetime(2025, 1, 15, tzinfo=timezone.utc),
+            "pdf_path": pdf_path,
+        }
         defaults.update(overrides)
         return Paper(**defaults)
 

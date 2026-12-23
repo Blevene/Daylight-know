@@ -44,14 +44,14 @@ def test_get_settings_returns_instance():
 
 
 def test_ingestion_settings_validation_rejects_invalid_bounds():
-    base = dict(
-        _env_file=None,
-        llm_api_key="test-key",
-        smtp_user="u",
-        smtp_password="p",
-        email_from="a@b.com",
-        email_to="c@d.com",
-    )
+    base = {
+        "_env_file": None,
+        "llm_api_key": "test-key",
+        "smtp_user": "u",
+        "smtp_password": "p",
+        "email_from": "a@b.com",
+        "email_to": "c@d.com",
+    }
     with pytest.raises(ValidationError):
         Settings(**base, chunk_target_tokens=260, chunk_max_tokens=250)
     with pytest.raises(ValidationError):

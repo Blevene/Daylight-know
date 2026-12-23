@@ -117,14 +117,18 @@ def test_is_record_current_rules(tmp_path):
             status="unparseable",
         )
 
-    assert is_record_current(stored, fingerprint="pdf:1", chunker_version="v2", embedder_version="e1")
+    assert is_record_current(
+        stored, fingerprint="pdf:1", chunker_version="v2", embedder_version="e1"
+    )
     assert not is_record_current(
         stored, fingerprint="pdf:changed", chunker_version="v2", embedder_version="e1"
     )
     assert not is_record_current(
         stored, fingerprint="pdf:1", chunker_version="v3", embedder_version="e1"
     )
-    assert is_record_current(legacy, fingerprint="pdf:2", chunker_version="v2", embedder_version="e1")
+    assert is_record_current(
+        legacy, fingerprint="pdf:2", chunker_version="v2", embedder_version="e1"
+    )
     assert not is_record_current(
         legacy, fingerprint="pdf:new", chunker_version="v2", embedder_version="e1"
     )

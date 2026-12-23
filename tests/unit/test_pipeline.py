@@ -445,7 +445,9 @@ def test_postprocess_parallel(mock_sum, mock_impl, mock_crit, mock_eli5, make_pa
 @patch("digest_pipeline.pipeline.generate_critiques", return_value={"paper_1": "Crit"})
 @patch("digest_pipeline.pipeline.extract_implications", return_value={"paper_1": "Impl"})
 @patch("digest_pipeline.pipeline.summarize", return_value={"paper_1": "Sum"})
-def test_postprocess_sequential(mock_sum, mock_impl, mock_crit, mock_eli5, make_paper, make_settings):
+def test_postprocess_sequential(
+    mock_sum, mock_impl, mock_crit, mock_eli5, make_paper, make_settings
+):
     papers = [make_paper()]
     settings = make_settings(pipeline_postprocess_parallel=False)
     summaries, implications, critiques, eli5 = _postprocess(papers, settings)
@@ -457,7 +459,9 @@ def test_postprocess_sequential(mock_sum, mock_impl, mock_crit, mock_eli5, make_
 @patch("digest_pipeline.pipeline.generate_critiques")
 @patch("digest_pipeline.pipeline.extract_implications")
 @patch("digest_pipeline.pipeline.summarize", return_value={"paper_1": "Sum"})
-def test_postprocess_skips_disabled(mock_sum, mock_impl, mock_crit, mock_eli5, make_paper, make_settings):
+def test_postprocess_skips_disabled(
+    mock_sum, mock_impl, mock_crit, mock_eli5, make_paper, make_settings
+):
     papers = [make_paper()]
     settings = make_settings(
         postprocessing_implications=False,
@@ -477,7 +481,9 @@ def test_postprocess_skips_disabled(mock_sum, mock_impl, mock_crit, mock_eli5, m
 @patch("digest_pipeline.pipeline.generate_critiques", return_value={"paper_1": "Crit"})
 @patch("digest_pipeline.pipeline.extract_implications", return_value={"paper_1": "Impl"})
 @patch("digest_pipeline.pipeline.summarize", return_value={"paper_1": "Sum"})
-def test_postprocess_partial_failure(mock_sum, mock_impl, mock_crit, mock_eli5, make_paper, make_settings):
+def test_postprocess_partial_failure(
+    mock_sum, mock_impl, mock_crit, mock_eli5, make_paper, make_settings
+):
     """One post-processor failing should not lose the others' results."""
     papers = [make_paper()]
     settings = make_settings(pipeline_postprocess_parallel=True)
