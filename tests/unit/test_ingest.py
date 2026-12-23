@@ -1,0 +1,356 @@
+"""Tests for the decoupled producer/consumer ingestion engine."""
+
+import logging
+import time
+from datetime import datetime, timezone
+from unittest.mock import MagicMock, patch
+
+from digest_pipeline.chunker import TextChunk, chunker_version
+from digest_pipeline.embedder import EMBEDDER_VERSION
+from digest_pipeline.extractor import ExtractionResult
+from digest_pipeline.fetcher import Paper
+from digest_pipeline.ingest import ingest_papers_in_process
+from digest_pipeline.ingestion_ledger import (
+    LEGACY_CHUNKER_VERSION,
+    IngestionLedger,
+    compute_content_fingerprint,
+)
+from digest_pipeline.vectorstore import VectorStoreError
+
+
+def _make_paper(paper_id="2603.00001", abstract="Some abstract.", pdf_path=None, source="arxiv"):
+    return Paper(
+        paper_id=paper_id,
+        title=f"Title {paper_id}",
+        authors=["Alice"],
+        abstract=abstract,
+        url=f"https://arxiv.org/abs/{paper_id}",
+        published=datetime(2026, 3, 1, tzinfo=timezone.utc),
+        source=source,
+        pdf_path=pdf_path,
+    )
+
+
+def _settings(make_settings, tmp_path, **overrides):
+    defaults = dict(
+        ingestion_ledger_path=tmp_path / "ledger.db",
+        chroma_persist_dir=tmp_path / "chroma",
+        pipeline_ingest_subprocess=False,
+        pipeline_ingest_workers=2,
+    )
+    defaults.update(overrides)
+    return make_settings(**defaults)
+
+
+@patch("digest_pipeline.ingest._get_collection")
+def test_all_ledger_hits_never_open_chroma_and_keep_digest_eligibility(
+    mock_get_coll, make_settings, tmp_path
+):
+    settings = _settings(make_settings, tmp_path)
+    p1 = _make_paper("2603.00001", abstract="A")
+    p2 = _make_paper("2603.00002", abstract="B")
+
+    with IngestionLedger(settings.ingestion_ledger_path) as ledger:
+        ledger.upsert(
+            canonical_paper_id="2603.00001",
+            storage_paper_id="2603.00001",
+            source="arxiv",
+            content_fingerprint=compute_content_fingerprint(p1),
+            chunker_version=chunker_version(settings.chunk_target_tokens, settings.chunk_max_tokens),
+            embedder_version=EMBEDDER_VERSION,
+            chunk_count=3,
+            status="stored",
+        )
+        ledger.upsert(
+            canonical_paper_id="2603.00002",
+            storage_paper_id="2603.00002",
+            source="arxiv",
+            content_fingerprint=compute_content_fingerprint(p2),
+            chunker_version=chunker_version(settings.chunk_target_tokens, settings.chunk_max_tokens),
+            embedder_version=EMBEDDER_VERSION,
+            chunk_count=0,
+            status="unparseable",
+        )
+
+    result = ingest_papers_in_process([p1, p2], settings)
+
+    mock_get_coll.assert_not_called()
+    assert result.processed_papers == [p1]
+    assert result.stats.skipped_ledger == 2
+
+
+@patch("digest_pipeline.ingest.PersistentMiniLMEmbedder")
+@patch("digest_pipeline.ingest.check_existing_papers", return_value={"2603.00010": "stored"})
+@patch("digest_pipeline.ingest._get_collection")
+def test_chroma_backfill_on_ledger_miss_skips_embedding(
+    mock_get_coll, mock_check, mock_emb_cls, make_settings, tmp_path
+):
+    settings = _settings(make_settings, tmp_path)
+    p = _make_paper("2603.00010", abstract="Legacy paper")
+
+    result = ingest_papers_in_process([p], settings)
+
+    assert result.processed_papers == [p]
+    assert result.stats.skipped_chroma == 1
+    mock_emb_cls.assert_not_called()
+    with IngestionLedger(settings.ingestion_ledger_path) as ledger:
+        rec = ledger.get("2603.00010")
+        assert rec is not None
+        assert rec.chunker_version == LEGACY_CHUNKER_VERSION
+        assert rec.chunk_count is None
+
+
+@patch("digest_pipeline.ingest.delete_ids")
+@patch("digest_pipeline.ingest.store_chunks")
+@patch("digest_pipeline.ingest.chunk_text_with_stats")
+@patch("digest_pipeline.ingest._get_chunker")
+@patch("digest_pipeline.ingest.get_minilm_token_counter")
+@patch("digest_pipeline.ingest.PersistentMiniLMEmbedder")
+@patch("digest_pipeline.ingest._get_collection")
+def test_revision_deletes_obsolete_trailing_chunks_after_upsert(
+    mock_get_coll,
+    mock_emb_cls,
+    mock_tok,
+    mock_chunker,
+    mock_chunk_stats,
+    mock_store,
+    mock_del,
+    make_settings,
+    tmp_path,
+):
+    settings = _settings(make_settings, tmp_path)
+    p = _make_paper("2603.00020", abstract="Revised shorter text")
+    mock_emb = MagicMock()
+    mock_emb.warmup.return_value = 0.01
+    mock_emb.embed.return_value = [[0.1] * 384, [0.2] * 384]
+    mock_emb_cls.return_value = mock_emb
+    mock_chunk_stats.return_value = ([TextChunk("c0", 0), TextChunk("c1", 1)], 4)
+
+    with IngestionLedger(settings.ingestion_ledger_path) as ledger:
+        ledger.upsert(
+            canonical_paper_id="2603.00020",
+            storage_paper_id="2603.00020",
+            source="arxiv",
+            content_fingerprint="abstract:old",
+            chunker_version="chonkie_minilm_v2:t220:m250",
+            embedder_version="onnx_mini_lm_l6_v2:256",
+            chunk_count=5,
+            status="stored",
+        )
+
+    result = ingest_papers_in_process([p], settings)
+
+    assert result.processed_papers == [p]
+    mock_store.assert_called_once()
+    mock_del.assert_called_once_with(
+        ["2603.00020_chunk_2", "2603.00020_chunk_3", "2603.00020_chunk_4"],
+        mock_get_coll.return_value,
+    )
+    with IngestionLedger(settings.ingestion_ledger_path) as ledger:
+        assert ledger.get("2603.00020").chunk_count == 2
+
+
+@patch("digest_pipeline.ingest.delete_ids")
+@patch("digest_pipeline.ingest.store_chunks")
+@patch("digest_pipeline.ingest.chunk_text_with_stats")
+@patch("digest_pipeline.ingest._get_chunker")
+@patch("digest_pipeline.ingest.get_minilm_token_counter")
+@patch("digest_pipeline.ingest.PersistentMiniLMEmbedder")
+@patch("digest_pipeline.ingest._get_collection")
+def test_legacy_revision_probes_and_deletes_trailing_chunks(
+    mock_get_coll,
+    mock_emb_cls,
+    mock_tok,
+    mock_chunker,
+    mock_chunk_stats,
+    mock_store,
+    mock_del,
+    make_settings,
+    tmp_path,
+):
+    settings = _settings(make_settings, tmp_path)
+    p = _make_paper("2603.00022", abstract="Updated legacy paper")
+    mock_coll = MagicMock()
+    mock_coll.get.side_effect = [{"ids": ["2603.00022_chunk_1", "2603.00022_chunk_2"]}, {"ids": []}]
+    mock_get_coll.return_value = mock_coll
+    mock_emb = MagicMock()
+    mock_emb.warmup.return_value = 0.01
+    mock_emb.embed.return_value = [[0.1] * 384]
+    mock_emb_cls.return_value = mock_emb
+    mock_chunk_stats.return_value = ([TextChunk("c0", 0)], 1)
+
+    with IngestionLedger(settings.ingestion_ledger_path) as ledger:
+        ledger.upsert(
+            canonical_paper_id="2603.00022",
+            storage_paper_id="2603.00022",
+            source="arxiv",
+            content_fingerprint="abstract:old-legacy",
+            chunker_version=LEGACY_CHUNKER_VERSION,
+            embedder_version="onnx_mini_lm_l6_v2:256",
+            chunk_count=None,
+            status="stored",
+        )
+
+    result = ingest_papers_in_process([p], settings)
+
+    assert result.processed_papers == [p]
+    mock_del.assert_called_once_with(["2603.00022_chunk_1", "2603.00022_chunk_2"], mock_coll)
+
+
+@patch("digest_pipeline.ingest.delete_ids")
+@patch("digest_pipeline.ingest.store_chunks", side_effect=VectorStoreError("write failed"))
+@patch("digest_pipeline.ingest.chunk_text_with_stats")
+@patch("digest_pipeline.ingest._get_chunker")
+@patch("digest_pipeline.ingest.get_minilm_token_counter")
+@patch("digest_pipeline.ingest.PersistentMiniLMEmbedder")
+@patch("digest_pipeline.ingest._get_collection")
+def test_revision_upsert_failure_preserves_old_chunks_and_ledger(
+    mock_get_coll,
+    mock_emb_cls,
+    mock_tok,
+    mock_chunker,
+    mock_chunk_stats,
+    mock_store,
+    mock_del,
+    make_settings,
+    tmp_path,
+):
+    settings = _settings(make_settings, tmp_path)
+    p = _make_paper("2603.00021", abstract="New version")
+    mock_emb = MagicMock()
+    mock_emb.warmup.return_value = 0.01
+    mock_emb.embed.return_value = [[0.1] * 384]
+    mock_emb_cls.return_value = mock_emb
+    mock_chunk_stats.return_value = ([TextChunk("c0", 0)], 1)
+
+    with IngestionLedger(settings.ingestion_ledger_path) as ledger:
+        ledger.upsert(
+            canonical_paper_id="2603.00021",
+            storage_paper_id="2603.00021",
+            source="arxiv",
+            content_fingerprint="abstract:old",
+            chunker_version="chonkie_minilm_v2:t220:m250",
+            embedder_version="onnx_mini_lm_l6_v2:256",
+            chunk_count=4,
+            status="stored",
+        )
+
+    result = ingest_papers_in_process([p], settings)
+
+    assert result.processed_papers == []
+    mock_del.assert_not_called()
+    with IngestionLedger(settings.ingestion_ledger_path) as ledger:
+        rec = ledger.get("2603.00021")
+        assert rec.content_fingerprint == "abstract:old"
+        assert rec.chunk_count == 4
+
+
+@patch("digest_pipeline.ingest.store_chunks")
+@patch("digest_pipeline.ingest.chunk_text_with_stats")
+@patch("digest_pipeline.ingest._get_chunker")
+@patch("digest_pipeline.ingest.get_minilm_token_counter")
+@patch("digest_pipeline.ingest.PersistentMiniLMEmbedder")
+@patch("digest_pipeline.ingest.check_existing_papers", return_value={})
+@patch("digest_pipeline.ingest._get_collection")
+def test_deduplicates_duplicate_canonical_ids_in_batch(
+    mock_get_coll,
+    mock_check,
+    mock_emb_cls,
+    mock_tok,
+    mock_chunker,
+    mock_chunk_stats,
+    mock_store,
+    make_settings,
+    tmp_path,
+):
+    settings = _settings(make_settings, tmp_path)
+    p1 = _make_paper("2603.00030v1", abstract="Text")
+    p2 = _make_paper("2603.00030v2", abstract="Text")
+    mock_emb = MagicMock()
+    mock_emb.warmup.return_value = 0.01
+    mock_emb.embed.return_value = [[0.1] * 384]
+    mock_emb_cls.return_value = mock_emb
+    mock_chunk_stats.return_value = ([TextChunk("c0", 0)], 1)
+
+    result = ingest_papers_in_process([p1, p2], settings)
+
+    assert len(result.processed_papers) == 1
+    assert mock_store.call_count == 1
+
+
+@patch("digest_pipeline.ingest.store_unparseable")
+@patch("digest_pipeline.ingest.extract_text")
+@patch("digest_pipeline.ingest._get_chunker")
+@patch("digest_pipeline.ingest.get_minilm_token_counter")
+@patch("digest_pipeline.ingest.PersistentMiniLMEmbedder")
+@patch("digest_pipeline.ingest.check_existing_papers", return_value={})
+@patch("digest_pipeline.ingest._get_collection")
+def test_consecutive_unparseable_papers_do_not_trigger_fail_fast(
+    mock_get_coll,
+    mock_check,
+    mock_emb_cls,
+    mock_tok,
+    mock_chunker,
+    mock_extract,
+    mock_store_unp,
+    make_settings,
+    tmp_path,
+):
+    settings = _settings(make_settings, tmp_path)
+    papers = []
+    for i in range(6):
+        pdf = tmp_path / f"scan_{i}.pdf"
+        pdf.write_bytes(f"scan-{i}".encode())
+        papers.append(_make_paper(f"2603.0010{i}", pdf_path=pdf))
+
+    mock_emb = MagicMock()
+    mock_emb.warmup.return_value = 0.01
+    mock_emb.embed.return_value = [[0.0] * 384]
+    mock_emb_cls.return_value = mock_emb
+    mock_extract.side_effect = lambda path, pid: ExtractionResult(pid, "", False)
+
+    result = ingest_papers_in_process(papers, settings)
+
+    assert result.processed_papers == []
+    assert result.stats.unparseable == 6
+    assert mock_store_unp.call_count == 6
+
+
+@patch("digest_pipeline.ingest.store_chunks", side_effect=VectorStoreError("boom"))
+@patch("digest_pipeline.ingest.chunk_text_with_stats")
+@patch("digest_pipeline.ingest._get_chunker")
+@patch("digest_pipeline.ingest.get_minilm_token_counter")
+@patch("digest_pipeline.ingest.PersistentMiniLMEmbedder")
+@patch("digest_pipeline.ingest.check_existing_papers", return_value={})
+@patch("digest_pipeline.ingest._get_collection")
+def test_fail_fast_drains_full_queue_without_deadlock(
+    mock_get_coll,
+    mock_check,
+    mock_emb_cls,
+    mock_tok,
+    mock_chunker,
+    mock_chunk_stats,
+    mock_store,
+    make_settings,
+    tmp_path,
+    caplog,
+):
+    settings = _settings(
+        make_settings, tmp_path, pipeline_ingest_workers=2, pipeline_ingest_queue_size=1
+    )
+    papers = [_make_paper(f"2603.002{i:02d}", abstract=f"Text {i}") for i in range(15)]
+    mock_emb = MagicMock()
+    mock_emb.warmup.return_value = 0.01
+    mock_emb.embed.return_value = [[0.1] * 384]
+    mock_emb_cls.return_value = mock_emb
+    mock_chunk_stats.return_value = ([TextChunk("c0", 0)], 1)
+
+    t0 = time.monotonic()
+    with caplog.at_level(logging.CRITICAL, logger="digest_pipeline.ingest"):
+        result = ingest_papers_in_process(papers, settings)
+    elapsed = time.monotonic() - t0
+
+    assert elapsed < 5.0
+    assert result.processed_papers == []
+    assert result.stats.failed >= 5
+    assert any("5 consecutive" in r.message for r in caplog.records)
