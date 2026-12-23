@@ -1,7 +1,7 @@
 """Tests for vectorstore collection parameter passthrough."""
 
-from unittest.mock import MagicMock, patch
 from datetime import datetime, timezone
+from unittest.mock import MagicMock, patch
 
 from digest_pipeline.chunker import TextChunk
 from digest_pipeline.fetcher import Paper
@@ -14,16 +14,16 @@ from digest_pipeline.vectorstore import (
 
 
 def _make_paper(**overrides) -> Paper:
-    defaults = dict(
-        paper_id="2401.00001",
-        title="Test",
-        authors=["Alice"],
-        abstract="Abstract.",
-        url="https://arxiv.org/abs/2401.00001",
-        published=datetime(2025, 1, 15, tzinfo=timezone.utc),
-        source="arxiv",
-        pdf_path=None,
-    )
+    defaults = {
+        "paper_id": "2401.00001",
+        "title": "Test",
+        "authors": ["Alice"],
+        "abstract": "Abstract.",
+        "url": "https://arxiv.org/abs/2401.00001",
+        "published": datetime(2025, 1, 15, tzinfo=timezone.utc),
+        "source": "arxiv",
+        "pdf_path": None,
+    }
     defaults.update(overrides)
     return Paper(**defaults)
 

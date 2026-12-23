@@ -14,11 +14,12 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TypeVar
+from typing import TYPE_CHECKING
 
 from digest_pipeline.fetcher import Paper
 
-_LedgerT = TypeVar("_LedgerT", bound="IngestionLedger")
+if TYPE_CHECKING:
+    from typing_extensions import Self
 
 LEGACY_CHUNKER_VERSION = "legacy"
 
@@ -123,7 +124,7 @@ class IngestionLedger:
         )
         self._conn.commit()
 
-    def __enter__(self: _LedgerT) -> _LedgerT:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:

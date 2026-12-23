@@ -16,16 +16,16 @@ from digest_pipeline.pipeline import (
 
 
 def _make_paper(**overrides) -> Paper:
-    defaults = dict(
-        paper_id="2401.00001",
-        title="Test Paper",
-        authors=["Alice"],
-        abstract="Abstract text.",
-        url="https://arxiv.org/abs/2401.00001",
-        published=datetime(2025, 1, 15, tzinfo=timezone.utc),
-        source="arxiv",
-        pdf_path=Path("/tmp/fake.pdf"),
-    )
+    defaults = {
+        "paper_id": "2401.00001",
+        "title": "Test Paper",
+        "authors": ["Alice"],
+        "abstract": "Abstract text.",
+        "url": "https://arxiv.org/abs/2401.00001",
+        "published": datetime(2025, 1, 15, tzinfo=timezone.utc),
+        "source": "arxiv",
+        "pdf_path": Path("/tmp/fake.pdf"),
+    }
     defaults.update(overrides)
     return Paper(**defaults)
 
@@ -450,7 +450,7 @@ def test_postprocess_sequential(
 ):
     papers = [make_paper()]
     settings = make_settings(pipeline_postprocess_parallel=False)
-    summaries, implications, critiques, eli5 = _postprocess(papers, settings)
+    summaries, implications, _critiques, _eli5 = _postprocess(papers, settings)
     assert summaries == {"paper_1": "Sum"}
     assert implications == {"paper_1": "Impl"}
 
@@ -468,7 +468,7 @@ def test_postprocess_skips_disabled(
         postprocessing_critiques=False,
         postprocessing_eli5=False,
     )
-    summaries, implications, critiques, eli5 = _postprocess(papers, settings)
+    _summaries, implications, critiques, eli5 = _postprocess(papers, settings)
     mock_impl.assert_not_called()
     mock_crit.assert_not_called()
     mock_eli5.assert_not_called()
@@ -487,7 +487,7 @@ def test_postprocess_partial_failure(
     """One post-processor failing should not lose the others' results."""
     papers = [make_paper()]
     settings = make_settings(pipeline_postprocess_parallel=True)
-    summaries, implications, critiques, eli5 = _postprocess(papers, settings)
+    _summaries, implications, critiques, eli5 = _postprocess(papers, settings)
     assert implications == {"paper_1": "Impl"}
     assert critiques == {"paper_1": "Crit"}
     assert eli5 == {}  # failed, returns empty

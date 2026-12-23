@@ -14,17 +14,17 @@ from tests.stub_llm_server import StubConfig, run_stub_server
 
 
 def _make_settings(port: int, **overrides) -> Settings:
-    defaults = dict(
-        _env_file=None,
-        llm_api_key="test-key",
-        llm_model="openai/test-model",
-        llm_api_base=f"http://127.0.0.1:{port}/v1",
-        llm_max_tokens=4096,
-        smtp_user="u",
-        smtp_password="p",
-        email_from="a@b.com",
-        email_to="c@d.com",
-    )
+    defaults = {
+        "_env_file": None,
+        "llm_api_key": "test-key",
+        "llm_model": "openai/test-model",
+        "llm_api_base": f"http://127.0.0.1:{port}/v1",
+        "llm_max_tokens": 4096,
+        "smtp_user": "u",
+        "smtp_password": "p",
+        "email_from": "a@b.com",
+        "email_to": "c@d.com",
+    }
     defaults.update(overrides)
     return Settings(**defaults)
 
@@ -74,7 +74,7 @@ class TestSummarizerIntegration:
             old_retries = getattr(litellm, "num_retries", None)
             litellm.num_retries = 0
             try:
-                with pytest.raises(Exception):
+                with pytest.raises(Exception):  # noqa: B017
                     summarize([make_paper()], settings)
             finally:
                 litellm.num_retries = old_retries

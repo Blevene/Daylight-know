@@ -71,9 +71,11 @@ class TestPipelineE2E:
             ["digest-pipeline", "--dry-run", "--topics", "cs.CL", "-v"],
         )
 
-        with patch("digest_pipeline.pipeline.get_settings", return_value=e2e_settings):
-            with patch("digest_pipeline.pipeline.fetch_papers", return_value=[paper]):
-                main()
+        with (
+            patch("digest_pipeline.pipeline.get_settings", return_value=e2e_settings),
+            patch("digest_pipeline.pipeline.fetch_papers", return_value=[paper]),
+        ):
+            main()
 
         captured = capsys.readouterr()
         assert "E2E stub summary" in captured.out
@@ -82,10 +84,12 @@ class TestPipelineE2E:
         """PL-6: All papers unparseable -> pipeline returns without calling summarize."""
         paper = make_paper(pdf_path=corrupt_file)
 
-        with patch("digest_pipeline.pipeline.fetch_papers", return_value=[paper]):
-            with patch("digest_pipeline.pipeline.summarize") as mock_summarize:
-                run(e2e_settings)
-                mock_summarize.assert_not_called()
+        with (
+            patch("digest_pipeline.pipeline.fetch_papers", return_value=[paper]),
+            patch("digest_pipeline.pipeline.summarize") as mock_summarize,
+        ):
+            run(e2e_settings)
+            mock_summarize.assert_not_called()
 
     def test_two_day_run_skips_reembedding_unselected_paper_and_preserves_email_format(
         self, e2e_settings, make_paper, sample_pdf, tmp_path

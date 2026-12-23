@@ -5,7 +5,6 @@ from pathlib import Path
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
 
-
 FIXTURES_DIR = Path(__file__).parent
 
 

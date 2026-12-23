@@ -382,7 +382,9 @@ def _collect_optional_settings() -> dict[str, str]:
         "true" if _prompt_bool("Enable critique generation?", default=True) else "false"
     )
     config["POSTPROCESSING_ELI5"] = (
-        "true" if _prompt_bool("Enable ELI5 (plain-language) explanations?", default=True) else "false"
+        "true"
+        if _prompt_bool("Enable ELI5 (plain-language) explanations?", default=True)
+        else "false"
     )
 
     config["PDF_DOWNLOAD_MAX_RETRIES"] = _prompt("PDF download max retries", "3")
@@ -455,7 +457,7 @@ def _test_llm_connection(config: dict[str, str]) -> bool:
         litellm.completion(**kwargs)
         console.print("  [green]✓ LLM connection successful![/]")
         return True
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         console.print(f"  [red]✗ LLM connection failed: {exc}[/]")
         return False
 
@@ -474,7 +476,7 @@ def _test_smtp_connection(config: dict[str, str]) -> bool:
 
         console.print("  [green]✓ SMTP connection successful![/]")
         return True
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         console.print(f"  [red]✗ SMTP connection failed: {exc}[/]")
         return False
 

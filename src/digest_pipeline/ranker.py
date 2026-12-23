@@ -109,8 +109,7 @@ def score_batch_with_llm(
             raw = response.choices[0].message.content or ""
             parsed = parse_llm_json(raw)
             return [
-                max(0, min(10, int(parsed.get(f"paper_{i}", 0))))
-                for i in range(1, len(papers) + 1)
+                max(0, min(10, int(parsed.get(f"paper_{i}", 0)))) for i in range(1, len(papers) + 1)
             ]
         except (json.JSONDecodeError, ValueError, KeyError) as exc:
             logger.warning(
@@ -122,7 +121,9 @@ def score_batch_with_llm(
             if attempt < max_attempts:
                 time.sleep(2**attempt)
                 continue
-            logger.warning("LLM scoring failed after %d attempts — falling back to zero scores.", max_attempts)
+            logger.warning(
+                "LLM scoring failed after %d attempts — falling back to zero scores.", max_attempts
+            )
             return [0] * len(papers)
         except litellm.RateLimitError as exc:
             logger.warning(
@@ -134,7 +135,10 @@ def score_batch_with_llm(
             if attempt < max_attempts:
                 time.sleep(2**attempt)
                 continue
-            logger.warning("LLM scoring rate-limited after %d attempts — falling back to zero scores.", max_attempts)
+            logger.warning(
+                "LLM scoring rate-limited after %d attempts — falling back to zero scores.",
+                max_attempts,
+            )
             return [0] * len(papers)
         except Exception:
             logger.warning("LLM scoring failed — falling back to zero scores.", exc_info=True)

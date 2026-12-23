@@ -238,9 +238,7 @@ def llm_call(
         batch = papers[batch_start : batch_start + LLM_BATCH_SIZE]
         batch_num = batch_start // LLM_BATCH_SIZE + 1
         batch_label = f"{label} batch {batch_num}"
-        batch_result = _llm_call_single(
-            batch, system_prompt, settings, batch_label, schema_name
-        )
+        batch_result = _llm_call_single(batch, system_prompt, settings, batch_label, schema_name)
         # Re-key from batch-local paper_N to global paper_N
         for local_key, value in batch_result.items():
             # local_key is "paper_1", "paper_2", etc. within the batch

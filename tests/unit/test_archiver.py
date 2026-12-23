@@ -2,7 +2,12 @@
 
 from datetime import datetime, timezone
 
-from digest_pipeline.archiver import _init_db, _sanitize_filename, _upsert_papers, _generate_markdown_index
+from digest_pipeline.archiver import (
+    _generate_markdown_index,
+    _init_db,
+    _sanitize_filename,
+    _upsert_papers,
+)
 from digest_pipeline.fetcher import Paper
 
 
@@ -43,18 +48,17 @@ def test_sanitize_whitespace_collapsed():
     assert result == "Multiple-Spaces_2603.00001.pdf"
 
 
-
 def _make_paper(**kwargs):
-    defaults = dict(
-        paper_id="2603.00001",
-        title="Test Paper",
-        authors=["Alice Smith", "Bob Jones"],
-        abstract="An abstract.",
-        url="https://arxiv.org/abs/2603.00001",
-        published=datetime(2026, 3, 24, tzinfo=timezone.utc),
-        source="arxiv",
-        categories=["cs.AI"],
-    )
+    defaults = {
+        "paper_id": "2603.00001",
+        "title": "Test Paper",
+        "authors": ["Alice Smith", "Bob Jones"],
+        "abstract": "An abstract.",
+        "url": "https://arxiv.org/abs/2603.00001",
+        "published": datetime(2026, 3, 24, tzinfo=timezone.utc),
+        "source": "arxiv",
+        "categories": ["cs.AI"],
+    }
     defaults.update(kwargs)
     return Paper(**defaults)
 
