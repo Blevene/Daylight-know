@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from digest_pipeline.ranker import compute_keyword_scores, score_batch_with_llm, rank_papers
+from digest_pipeline.ranker import compute_keyword_scores, rank_papers, score_batch_with_llm
 
 
 def test_keyword_scoring_basic(make_paper):

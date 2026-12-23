@@ -1,8 +1,9 @@
 """Integration tests for archiver.py — real file copies and DuckDB."""
 
+from datetime import datetime, timezone
+
 import duckdb
 import pytest
-from datetime import datetime, timezone
 
 from digest_pipeline.archiver import archive_papers
 from digest_pipeline.config import Settings
@@ -29,7 +30,6 @@ def _make_paper(paper_id, title, tmp_dir):
 @pytest.mark.integration
 @pytest.mark.timeout(15)
 class TestArchiverIntegration:
-
     def test_full_archive_flow(self, tmp_path):
         """Archive papers, verify directory structure, DuckDB, and markdown."""
         archive_dir = tmp_path / "archive"

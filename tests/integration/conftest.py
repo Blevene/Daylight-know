@@ -1,8 +1,9 @@
 """Shared fixtures for integration tests."""
 
-import pytest
-from pathlib import Path
 from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
 
 from digest_pipeline.config import Settings
 from digest_pipeline.fetcher import Paper
@@ -46,15 +47,15 @@ def make_paper():
     """Factory fixture for creating Paper objects."""
 
     def _make_paper(**overrides) -> Paper:
-        defaults = dict(
-            paper_id="2401.00001",
-            title="Test Paper on Semantic Chunking",
-            authors=["Alice Researcher", "Bob Scientist"],
-            abstract="This paper explores novel approaches to text segmentation.",
-            url="https://arxiv.org/abs/2401.00001",
-            published=datetime(2025, 1, 15, tzinfo=timezone.utc),
-            pdf_path=None,
-        )
+        defaults = {
+            "paper_id": "2401.00001",
+            "title": "Test Paper on Semantic Chunking",
+            "authors": ["Alice Researcher", "Bob Scientist"],
+            "abstract": "This paper explores novel approaches to text segmentation.",
+            "url": "https://arxiv.org/abs/2401.00001",
+            "published": datetime(2025, 1, 15, tzinfo=timezone.utc),
+            "pdf_path": None,
+        }
         defaults.update(overrides)
         return Paper(**defaults)
 

@@ -63,7 +63,7 @@ def download_pdf(url: str, dest: Path, max_retries: int = 3) -> bool:
             resp.raise_for_status()
             dest.write_bytes(resp.content)
             return True
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.warning(
                 "PDF download attempt %d/%d failed for %s: %s", attempt, max_retries, url, exc
             )
@@ -81,7 +81,7 @@ def _extract_abstract(description: str) -> str:
     """Extract the abstract text from an RSS item description."""
     match = _ABSTRACT_RE.search(description)
     if match:
-        return description[match.end():].strip()
+        return description[match.end() :].strip()
     return ""
 
 
@@ -152,9 +152,7 @@ def _fetch_rss(settings: Settings, *, max_results: int) -> list[Paper]:
 
         # Extract categories
         categories_list: list[str] = [
-            cat_el.text.strip()
-            for cat_el in item.findall("category")
-            if cat_el.text
+            cat_el.text.strip() for cat_el in item.findall("category") if cat_el.text
         ]
 
         papers.append(

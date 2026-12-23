@@ -11,7 +11,6 @@ from digest_pipeline.fetcher import (
     fetch_papers,
 )
 
-
 # ── download_pdf ─────────────────────────────────────────────────
 
 
@@ -169,8 +168,7 @@ def test_fetch_papers_respects_max_results(mock_get, mock_dl):
 def test_fetch_papers_empty_feed(mock_get):
     """fetch_papers should return empty list for feed with no items."""
     empty_rss = (
-        '<?xml version="1.0"?>'
-        '<rss version="2.0"><channel><title>test</title></channel></rss>'
+        '<?xml version="1.0"?><rss version="2.0"><channel><title>test</title></channel></rss>'
     )
     mock_resp = MagicMock()
     mock_resp.content = empty_rss.encode()

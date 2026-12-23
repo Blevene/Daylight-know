@@ -31,11 +31,12 @@ def extract_text(pdf_path: Path, paper_id: str) -> ExtractionResult:
     the document is flagged as unparseable (EARS 2.4-2).
     """
     try:
-        reader = PdfReader(pdf_path)
-        pages_text = [page.extract_text() or "" for page in reader.pages]
+        with PdfReader(pdf_path) as reader:
+            pages_text = [page.extract_text() or "" for page in reader.pages]
         # pypdf can produce surrogate characters from math/symbol fonts;
         # strip them so downstream UTF-8 encoding never fails.
         full_text = "\n".join(pages_text).strip()
+        pages_text.clear()
         full_text = full_text.encode("utf-8", errors="replace").decode("utf-8")
     except Exception:
         logger.exception("pypdf failed on %s", pdf_path)

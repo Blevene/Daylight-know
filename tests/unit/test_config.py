@@ -1,5 +1,10 @@
 """Tests for the configuration module."""
 
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
 from digest_pipeline.config import Settings, get_settings
 
 
@@ -17,6 +22,41 @@ def test_defaults():
     assert s.pdf_download_max_retries == 3
 
 
+def test_ingestion_optimization_defaults():
+    s = Settings(
+        _env_file=None,
+        llm_api_key="test-key",
+        smtp_user="u",
+        smtp_password="p",
+        email_from="a@b.com",
+        email_to="c@d.com",
+    )
+    assert s.pipeline_ingest_subprocess is True
+    assert s.pipeline_ingest_queue_size == 0
+    assert s.ingestion_ledger_path == Path("./data/ingestion_ledger.db")
+    assert s.chunk_target_tokens == 220
+    assert s.chunk_max_tokens == 250
+
+
 def test_get_settings_returns_instance():
     s = get_settings()
     assert isinstance(s, Settings)
+
+
+def test_ingestion_settings_validation_rejects_invalid_bounds():
+    base = {
+        "_env_file": None,
+        "llm_api_key": "test-key",
+        "smtp_user": "u",
+        "smtp_password": "p",
+        "email_from": "a@b.com",
+        "email_to": "c@d.com",
+    }
+    with pytest.raises(ValidationError):
+        Settings(**base, chunk_target_tokens=260, chunk_max_tokens=250)
+    with pytest.raises(ValidationError):
+        Settings(**base, chunk_max_tokens=255)
+    with pytest.raises(ValidationError):
+        Settings(**base, chunk_max_tokens=0)
+    with pytest.raises(ValidationError):
+        Settings(**base, pipeline_ingest_queue_size=-1)

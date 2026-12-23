@@ -3,26 +3,29 @@
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
-from digest_pipeline.config import Settings
-from digest_pipeline.extractor import ExtractionResult
 from digest_pipeline.fetcher import Paper
-from digest_pipeline.pipeline import PaperAnalysis, _build_analyses, _process_paper, _ingest_papers, _postprocess, run
-from digest_pipeline.vectorstore import VectorStoreError
+from digest_pipeline.pipeline import (
+    PaperAnalysis,
+    _build_analyses,
+    _ingest_papers,
+    _postprocess,
+    run,
+)
 
 
 def _make_paper(**overrides) -> Paper:
-    defaults = dict(
-        paper_id="2401.00001",
-        title="Test Paper",
-        authors=["Alice"],
-        abstract="Abstract text.",
-        url="https://arxiv.org/abs/2401.00001",
-        published=datetime(2025, 1, 15, tzinfo=timezone.utc),
-        source="arxiv",
-        pdf_path=Path("/tmp/fake.pdf"),
-    )
+    defaults = {
+        "paper_id": "2401.00001",
+        "title": "Test Paper",
+        "authors": ["Alice"],
+        "abstract": "Abstract text.",
+        "url": "https://arxiv.org/abs/2401.00001",
+        "published": datetime(2025, 1, 15, tzinfo=timezone.utc),
+        "source": "arxiv",
+        "pdf_path": Path("/tmp/fake.pdf"),
+    }
     defaults.update(overrides)
     return Paper(**defaults)
 
@@ -86,7 +89,6 @@ def test_run_no_papers(mock_fetch, make_settings):
     mock_fetch.assert_called_once()
 
 
-@patch("digest_pipeline.pipeline._get_collection")
 @patch("digest_pipeline.pipeline.save_seen")
 @patch("digest_pipeline.pipeline.load_seen", return_value={})
 @patch("digest_pipeline.pipeline.send_digest")
@@ -96,18 +98,11 @@ def test_run_no_papers(mock_fetch, make_settings):
     "digest_pipeline.pipeline.extract_implications", return_value={"paper_1": "Implications text"}
 )
 @patch("digest_pipeline.pipeline.summarize", return_value={"paper_1": "Summary"})
-@patch("digest_pipeline.pipeline.store_chunks", return_value=[])
-@patch("digest_pipeline.pipeline.chunk_text", return_value=[])
-@patch(
-    "digest_pipeline.pipeline.extract_text",
-    return_value=ExtractionResult(paper_id="2401.00001", text="content", parseable=True),
-)
+@patch("digest_pipeline.pipeline._ingest_papers", side_effect=lambda papers, settings: papers)
 @patch("digest_pipeline.pipeline.fetch_papers")
 def test_run_full_pipeline(
     mock_fetch,
-    mock_extract,
-    mock_chunk,
-    mock_store,
+    mock_ingest,
     mock_summarize,
     mock_implications,
     mock_critiques,
@@ -115,7 +110,6 @@ def test_run_full_pipeline(
     mock_email,
     mock_load_seen,
     mock_save_seen,
-    mock_get_coll,
     make_settings,
 ):
     paper = _make_paper()
@@ -125,9 +119,7 @@ def test_run_full_pipeline(
     run(settings)
 
     mock_fetch.assert_called_once_with(settings, max_results=settings.arxiv_max_results)
-    mock_extract.assert_called_once()
-    mock_chunk.assert_called_with("content")
-    mock_store.assert_called_once()
+    mock_ingest.assert_called_once_with([paper], settings)
     mock_summarize.assert_called_once()
     mock_implications.assert_called_once()
     mock_critiques.assert_called_once()
@@ -146,7 +138,6 @@ def test_run_full_pipeline(
     assert analyses[0].url == "https://arxiv.org/abs/2401.00001"
 
 
-@patch("digest_pipeline.pipeline._get_collection")
 @patch("digest_pipeline.pipeline.save_seen")
 @patch("digest_pipeline.pipeline.load_seen", return_value={})
 @patch("digest_pipeline.pipeline.send_digest")
@@ -154,18 +145,11 @@ def test_run_full_pipeline(
 @patch("digest_pipeline.pipeline.generate_critiques")
 @patch("digest_pipeline.pipeline.extract_implications")
 @patch("digest_pipeline.pipeline.summarize", return_value={"paper_1": "Summary"})
-@patch("digest_pipeline.pipeline.store_chunks", return_value=[])
-@patch("digest_pipeline.pipeline.chunk_text", return_value=[])
-@patch(
-    "digest_pipeline.pipeline.extract_text",
-    return_value=ExtractionResult(paper_id="2401.00001", text="content", parseable=True),
-)
+@patch("digest_pipeline.pipeline._ingest_papers", side_effect=lambda papers, settings: papers)
 @patch("digest_pipeline.pipeline.fetch_papers")
 def test_run_postprocessing_disabled(
     mock_fetch,
-    mock_extract,
-    mock_chunk,
-    mock_store,
+    mock_ingest,
     mock_summarize,
     mock_implications,
     mock_critiques,
@@ -173,7 +157,6 @@ def test_run_postprocessing_disabled(
     mock_email,
     mock_load_seen,
     mock_save_seen,
-    mock_get_coll,
     make_settings,
 ):
     paper = _make_paper()
@@ -217,28 +200,23 @@ def test_build_analyses_warns_on_missing_keys(caplog):
     assert not any("Missing implications" in w and "paper_2" in w for w in warnings)
 
 
-@patch("digest_pipeline.pipeline._get_collection")
+@patch("digest_pipeline.pipeline.summarize")
 @patch("digest_pipeline.pipeline.save_seen")
 @patch("digest_pipeline.pipeline.load_seen", return_value={})
-@patch("digest_pipeline.pipeline.chunk_text")
-@patch("digest_pipeline.pipeline.store_unparseable")
-@patch(
-    "digest_pipeline.pipeline.extract_text",
-    return_value=ExtractionResult(paper_id="2401.00001", text="", parseable=False),
-)
+@patch("digest_pipeline.pipeline._ingest_papers", return_value=[])
 @patch("digest_pipeline.pipeline.fetch_papers")
 def test_run_unparseable_paper(
-    mock_fetch, mock_extract, mock_store_unparse, mock_chunk, mock_load_seen, mock_save_seen, mock_get_coll, make_settings
+    mock_fetch, mock_ingest, mock_load_seen, mock_save_seen, mock_summarize, make_settings
 ):
     paper = _make_paper()
     mock_fetch.return_value = [paper]
 
     run(make_settings())
 
-    mock_store_unparse.assert_called_once()
+    mock_ingest.assert_called_once()
+    mock_summarize.assert_not_called()
 
 
-@patch("digest_pipeline.pipeline._get_collection")
 @patch("digest_pipeline.pipeline.save_seen")
 @patch("digest_pipeline.pipeline.load_seen", return_value={})
 @patch("digest_pipeline.pipeline.send_digest")
@@ -248,18 +226,11 @@ def test_run_unparseable_paper(
     "digest_pipeline.pipeline.extract_implications", return_value={"paper_1": "Implications text"}
 )
 @patch("digest_pipeline.pipeline.summarize", return_value={"paper_1": "Summary"})
-@patch("digest_pipeline.pipeline.store_chunks", return_value=[])
-@patch("digest_pipeline.pipeline.chunk_text", return_value=[])
-@patch(
-    "digest_pipeline.pipeline.extract_text",
-    return_value=ExtractionResult(paper_id="2401.00001", text="content", parseable=True),
-)
+@patch("digest_pipeline.pipeline._ingest_papers", side_effect=lambda papers, settings: papers)
 @patch("digest_pipeline.pipeline.fetch_papers")
 def test_run_logs_error_when_critiques_empty(
     mock_fetch,
-    mock_extract,
-    mock_chunk,
-    mock_store,
+    mock_ingest,
     mock_summarize,
     mock_implications,
     mock_critiques,
@@ -267,7 +238,6 @@ def test_run_logs_error_when_critiques_empty(
     mock_email,
     mock_load_seen,
     mock_save_seen,
-    mock_get_coll,
     caplog,
     make_settings,
 ):
@@ -286,14 +256,12 @@ def test_run_logs_error_when_critiques_empty(
     mock_email.assert_called_once()
 
 
-@patch("digest_pipeline.pipeline._get_collection")
 @patch("digest_pipeline.pipeline.save_seen")
 @patch("digest_pipeline.pipeline.load_seen", return_value={})
 @patch("digest_pipeline.pipeline.send_digest")
 @patch("digest_pipeline.pipeline.generate_eli5", return_value={})
 @patch("digest_pipeline.pipeline.summarize", return_value={"paper_1": "Summary"})
-@patch("digest_pipeline.pipeline.store_chunks")
-@patch("digest_pipeline.pipeline.chunk_text", return_value=[])
+@patch("digest_pipeline.pipeline._ingest_papers", side_effect=lambda papers, settings: papers)
 @patch("digest_pipeline.pipeline.rank_papers")
 @patch("digest_pipeline.pipeline.fetch_openalex_papers")
 @patch("digest_pipeline.pipeline.fetch_papers", return_value=[])
@@ -301,14 +269,12 @@ def test_pipeline_calls_ranker_for_openalex(
     mock_fetch,
     mock_oa_fetch,
     mock_rank,
-    mock_chunk,
-    mock_store,
+    mock_ingest,
     mock_summarize,
     mock_eli5,
     mock_send,
     mock_load_seen,
     mock_save_seen,
-    mock_get_coll,
     make_settings,
 ):
     """rank_papers is called on OpenAlex results before adding to pipeline."""
@@ -331,14 +297,12 @@ def test_pipeline_calls_ranker_for_openalex(
     assert mock_rank.call_args[0][0] == [oa_paper]
 
 
-@patch("digest_pipeline.pipeline._get_collection")
 @patch("digest_pipeline.pipeline.save_seen")
 @patch("digest_pipeline.pipeline.record_papers")
 @patch("digest_pipeline.pipeline.filter_unseen", side_effect=lambda papers, seen: papers)
 @patch("digest_pipeline.pipeline.load_seen", return_value={})
 @patch("digest_pipeline.pipeline.send_digest")
-@patch("digest_pipeline.pipeline.store_chunks")
-@patch("digest_pipeline.pipeline.chunk_text", return_value=["chunk1"])
+@patch("digest_pipeline.pipeline._ingest_papers", side_effect=lambda papers, settings: papers)
 @patch("digest_pipeline.pipeline.generate_eli5", return_value={})
 @patch("digest_pipeline.pipeline.generate_critiques", return_value={})
 @patch("digest_pipeline.pipeline.extract_implications", return_value={})
@@ -354,14 +318,12 @@ def test_arxiv_papers_ranked_when_interest_configured(
     mock_impl,
     mock_critiques,
     mock_eli5,
-    mock_chunk,
-    mock_store,
+    mock_ingest,
     mock_send,
     mock_load_seen,
     mock_filter,
     mock_record,
     mock_save,
-    mock_get_coll,
     make_paper,
     make_settings,
 ):
@@ -414,7 +376,6 @@ def test_build_analyses_warns_on_missing_eli5(caplog):
     assert any("Missing ELI5" in w and "paper_1" in w for w in warnings)
 
 
-@patch("digest_pipeline.pipeline._get_collection")
 @patch("digest_pipeline.pipeline.save_seen")
 @patch("digest_pipeline.pipeline.load_seen", return_value={})
 @patch("digest_pipeline.pipeline.send_digest")
@@ -422,19 +383,20 @@ def test_build_analyses_warns_on_missing_eli5(caplog):
 @patch("digest_pipeline.pipeline.generate_critiques", return_value={"paper_1": "Crit"})
 @patch("digest_pipeline.pipeline.extract_implications", return_value={"paper_1": "Impl"})
 @patch("digest_pipeline.pipeline.summarize", return_value={"paper_1": "Summary"})
-@patch("digest_pipeline.pipeline.store_chunks", return_value=[])
-@patch("digest_pipeline.pipeline.chunk_text", return_value=[])
-@patch(
-    "digest_pipeline.pipeline.extract_text",
-    return_value=ExtractionResult(paper_id="2401.00001", text="content", parseable=True),
-)
+@patch("digest_pipeline.pipeline._ingest_papers", side_effect=lambda papers, settings: papers)
 @patch("digest_pipeline.pipeline.fetch_papers")
 def test_run_logs_error_when_eli5_empty(
-    mock_fetch, mock_extract, mock_chunk, mock_store,
-    mock_summarize, mock_implications, mock_critiques,
-    mock_eli5, mock_email, mock_load_seen, mock_save_seen,
-    mock_get_coll,
-    caplog, make_settings,
+    mock_fetch,
+    mock_ingest,
+    mock_summarize,
+    mock_implications,
+    mock_critiques,
+    mock_eli5,
+    mock_email,
+    mock_load_seen,
+    mock_save_seen,
+    caplog,
+    make_settings,
 ):
     mock_fetch.return_value = [_make_paper()]
     with caplog.at_level(logging.ERROR, logger="digest_pipeline.pipeline"):
@@ -447,92 +409,22 @@ def test_run_logs_error_when_eli5_empty(
     mock_email.assert_called_once()
 
 
-@patch("digest_pipeline.pipeline.store_chunks")
-@patch("digest_pipeline.pipeline.chunk_text", return_value=[])
-@patch(
-    "digest_pipeline.pipeline.extract_text",
-    return_value=ExtractionResult(paper_id="2401.00001", text="content", parseable=True),
-)
-def test_process_paper_success(mock_extract, mock_chunk, mock_store):
-    paper = _make_paper()
-    mock_coll = MagicMock()
-    settings = Settings(_env_file=None, llm_api_key="x")
-    result = _process_paper(paper, mock_coll, settings)
-    assert result is paper
-    mock_extract.assert_called_once()
-    mock_chunk.assert_called_once_with("content")
-    mock_store.assert_called_once()
+def test_pipeline_does_not_import_chromadb_at_module_level():
+    import digest_pipeline.pipeline as pipeline_mod
+
+    assert not hasattr(pipeline_mod, "chromadb")
 
 
-@patch("digest_pipeline.pipeline.store_unparseable")
-@patch(
-    "digest_pipeline.pipeline.extract_text",
-    return_value=ExtractionResult(paper_id="2401.00001", text="", parseable=False),
-)
-def test_process_paper_unparseable(mock_extract, mock_store_unparse):
-    paper = _make_paper()
-    mock_coll = MagicMock()
-    settings = Settings(_env_file=None, llm_api_key="x")
-    result = _process_paper(paper, mock_coll, settings)
-    assert result is None
-    mock_store_unparse.assert_called_once()
-
-
-def test_process_paper_no_pdf_no_abstract():
-    paper = _make_paper(pdf_path=None, abstract="")
-    mock_coll = MagicMock()
-    settings = Settings(_env_file=None, llm_api_key="x")
-    result = _process_paper(paper, mock_coll, settings)
-    assert result is None
-
-
-@patch("digest_pipeline.pipeline.store_chunks", side_effect=VectorStoreError("down"))
-@patch("digest_pipeline.pipeline.chunk_text", return_value=[])
-@patch(
-    "digest_pipeline.pipeline.extract_text",
-    return_value=ExtractionResult(paper_id="2401.00001", text="content", parseable=True),
-)
-def test_process_paper_vectorstore_error_returns_none(mock_extract, mock_chunk, mock_store):
-    paper = _make_paper()
-    mock_coll = MagicMock()
-    settings = Settings(_env_file=None, llm_api_key="x")
-    result = _process_paper(paper, mock_coll, settings)
-    assert result is None
-
-
-@patch("digest_pipeline.pipeline._process_paper")
-@patch("digest_pipeline.pipeline._get_collection")
-@patch("digest_pipeline.pipeline.chunk_text")
-def test_ingest_papers_parallel(mock_chunk, mock_get_coll, mock_process, make_settings):
-    papers = [_make_paper(paper_id=f"p{i}") for i in range(4)]
-    mock_get_coll.return_value = MagicMock()
-    mock_process.side_effect = lambda p, c, s: p
-    result = _ingest_papers(papers, make_settings(pipeline_ingest_workers=2))
-    assert len(result) == 4
-    assert mock_process.call_count == 4
-
-
-@patch("digest_pipeline.pipeline._process_paper")
-@patch("digest_pipeline.pipeline._get_collection")
-@patch("digest_pipeline.pipeline.chunk_text")
-def test_ingest_papers_sequential_fallback(mock_chunk, mock_get_coll, mock_process, make_settings):
+@patch("digest_pipeline.pipeline.ingest_papers")
+def test_ingest_papers_delegates_to_ingest_worker(mock_ingest_papers, make_settings):
     papers = [_make_paper(paper_id=f"p{i}") for i in range(3)]
-    mock_get_coll.return_value = MagicMock()
-    mock_process.side_effect = lambda p, c, s: p
-    result = _ingest_papers(papers, make_settings(pipeline_ingest_workers=1))
-    assert len(result) == 3
+    settings = make_settings()
+    mock_ingest_papers.return_value = papers[:2]
 
+    result = _ingest_papers(papers, settings)
 
-@patch("digest_pipeline.pipeline._process_paper", return_value=None)
-@patch("digest_pipeline.pipeline._get_collection")
-@patch("digest_pipeline.pipeline.chunk_text")
-def test_ingest_papers_fail_fast(mock_chunk, mock_get_coll, mock_process, caplog, make_settings):
-    papers = [_make_paper(paper_id=f"p{i}") for i in range(20)]
-    mock_get_coll.return_value = MagicMock()
-    with caplog.at_level(logging.CRITICAL, logger="digest_pipeline.pipeline"):
-        result = _ingest_papers(papers, make_settings(pipeline_ingest_workers=2))
-    assert len(result) == 0
-    assert any("5 consecutive" in r.message for r in caplog.records)
+    mock_ingest_papers.assert_called_once_with(papers, settings)
+    assert result == papers[:2]
 
 
 @patch("digest_pipeline.pipeline.generate_eli5", return_value={"paper_1": "ELI5"})
@@ -553,10 +445,12 @@ def test_postprocess_parallel(mock_sum, mock_impl, mock_crit, mock_eli5, make_pa
 @patch("digest_pipeline.pipeline.generate_critiques", return_value={"paper_1": "Crit"})
 @patch("digest_pipeline.pipeline.extract_implications", return_value={"paper_1": "Impl"})
 @patch("digest_pipeline.pipeline.summarize", return_value={"paper_1": "Sum"})
-def test_postprocess_sequential(mock_sum, mock_impl, mock_crit, mock_eli5, make_paper, make_settings):
+def test_postprocess_sequential(
+    mock_sum, mock_impl, mock_crit, mock_eli5, make_paper, make_settings
+):
     papers = [make_paper()]
     settings = make_settings(pipeline_postprocess_parallel=False)
-    summaries, implications, critiques, eli5 = _postprocess(papers, settings)
+    summaries, implications, _critiques, _eli5 = _postprocess(papers, settings)
     assert summaries == {"paper_1": "Sum"}
     assert implications == {"paper_1": "Impl"}
 
@@ -565,14 +459,16 @@ def test_postprocess_sequential(mock_sum, mock_impl, mock_crit, mock_eli5, make_
 @patch("digest_pipeline.pipeline.generate_critiques")
 @patch("digest_pipeline.pipeline.extract_implications")
 @patch("digest_pipeline.pipeline.summarize", return_value={"paper_1": "Sum"})
-def test_postprocess_skips_disabled(mock_sum, mock_impl, mock_crit, mock_eli5, make_paper, make_settings):
+def test_postprocess_skips_disabled(
+    mock_sum, mock_impl, mock_crit, mock_eli5, make_paper, make_settings
+):
     papers = [make_paper()]
     settings = make_settings(
         postprocessing_implications=False,
         postprocessing_critiques=False,
         postprocessing_eli5=False,
     )
-    summaries, implications, critiques, eli5 = _postprocess(papers, settings)
+    _summaries, implications, critiques, eli5 = _postprocess(papers, settings)
     mock_impl.assert_not_called()
     mock_crit.assert_not_called()
     mock_eli5.assert_not_called()
@@ -585,11 +481,13 @@ def test_postprocess_skips_disabled(mock_sum, mock_impl, mock_crit, mock_eli5, m
 @patch("digest_pipeline.pipeline.generate_critiques", return_value={"paper_1": "Crit"})
 @patch("digest_pipeline.pipeline.extract_implications", return_value={"paper_1": "Impl"})
 @patch("digest_pipeline.pipeline.summarize", return_value={"paper_1": "Sum"})
-def test_postprocess_partial_failure(mock_sum, mock_impl, mock_crit, mock_eli5, make_paper, make_settings):
+def test_postprocess_partial_failure(
+    mock_sum, mock_impl, mock_crit, mock_eli5, make_paper, make_settings
+):
     """One post-processor failing should not lose the others' results."""
     papers = [make_paper()]
     settings = make_settings(pipeline_postprocess_parallel=True)
-    summaries, implications, critiques, eli5 = _postprocess(papers, settings)
+    _summaries, implications, critiques, eli5 = _postprocess(papers, settings)
     assert implications == {"paper_1": "Impl"}
     assert critiques == {"paper_1": "Crit"}
     assert eli5 == {}  # failed, returns empty

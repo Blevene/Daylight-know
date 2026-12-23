@@ -14,7 +14,6 @@ from pathlib import Path
 import duckdb
 
 from digest_pipeline.config import Settings
-
 from digest_pipeline.fetcher import Paper
 
 logger = logging.getLogger(__name__)

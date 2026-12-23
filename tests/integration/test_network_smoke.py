@@ -14,16 +14,16 @@ from digest_pipeline.fetcher import Paper, download_pdf, fetch_papers
 
 
 def _make_settings(**overrides) -> Settings:
-    defaults = dict(
-        _env_file=None,
-        llm_api_key="test-key",
-        smtp_user="u",
-        smtp_password="p",
-        email_from="a@b.com",
-        email_to="c@d.com",
-        arxiv_topics=["cs.DL"],
-        arxiv_max_results=2,
-    )
+    defaults = {
+        "_env_file": None,
+        "llm_api_key": "test-key",
+        "smtp_user": "u",
+        "smtp_password": "p",
+        "email_from": "a@b.com",
+        "email_to": "c@d.com",
+        "arxiv_topics": ["cs.DL"],
+        "arxiv_max_results": 2,
+    }
     defaults.update(overrides)
     return Settings(**defaults)
 
@@ -83,4 +83,3 @@ class TestNetworkSmoke:
             assert p.paper_id.startswith("oa_")
             assert p.abstract
             assert p.title
-
