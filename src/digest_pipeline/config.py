@@ -35,6 +35,15 @@ class Settings(BaseSettings):
     # ── ChromaDB ────────────────────────────────────────────────
     chroma_persist_dir: Path = Field(default=Path("./data/chromadb"))
     chroma_collection: str = Field(default="research_digest")
+    chroma_partitioning_enabled: bool = Field(default=True)
+    chroma_partitions_dir: Path | None = Field(default=None)
+
+    @property
+    def resolved_chroma_partitions_dir(self) -> Path:
+        """Resolve monthly ChromaDB partitions directory, following any symlink on ``chroma_persist_dir``."""
+        if self.chroma_partitions_dir is not None:
+            return self.chroma_partitions_dir
+        return self.chroma_persist_dir.resolve().parent / "chromadb_partitions"
 
     # ── Email / SMTP ────────────────────────────────────────────
     smtp_host: str = Field(default="smtp.gmail.com")
