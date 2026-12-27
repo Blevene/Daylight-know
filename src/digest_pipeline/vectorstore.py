@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import chromadb
@@ -42,9 +43,15 @@ class StoredChunk:
     fields_of_study: str = ""
 
 
-def _get_collection(settings: Settings) -> chromadb.Collection:
+def _get_collection(
+    settings: Settings,
+    *,
+    persist_dir: Path | None = None,
+) -> chromadb.Collection:
+    target_dir = persist_dir if persist_dir is not None else settings.chroma_persist_dir
     try:
-        client = chromadb.PersistentClient(path=str(settings.chroma_persist_dir))
+        target_dir.mkdir(parents=True, exist_ok=True)
+        client = chromadb.PersistentClient(path=str(target_dir))
         collection = client.get_or_create_collection(name=settings.chroma_collection)
     except Exception as exc:
         msg = f"ChromaDB connection failed: {exc}"

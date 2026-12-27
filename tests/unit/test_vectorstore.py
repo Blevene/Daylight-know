@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 from digest_pipeline.chunker import TextChunk
 from digest_pipeline.fetcher import Paper
 from digest_pipeline.vectorstore import (
+    _get_collection,
     check_existing_papers,
     delete_ids,
     store_chunks,
@@ -107,3 +108,16 @@ def test_delete_ids_skips_empty_and_deletes_non_empty():
 
     delete_ids(["p1_chunk_2", "p1_chunk_3"], mock_coll)
     mock_coll.delete.assert_called_once_with(ids=["p1_chunk_2", "p1_chunk_3"])
+
+
+@patch("digest_pipeline.vectorstore.chromadb.PersistentClient")
+def test_get_collection_uses_explicit_persist_dir(mock_client_cls, make_settings, tmp_path):
+    custom_dir = tmp_path / "chromadb_partitions" / "2026-12"
+    mock_client = MagicMock()
+    mock_client_cls.return_value = mock_client
+
+    _get_collection(make_settings(chroma_persist_dir=tmp_path / "legacy"), persist_dir=custom_dir)
+
+    assert custom_dir.is_dir()
+    mock_client_cls.assert_called_once_with(path=str(custom_dir))
+    mock_client.get_or_create_collection.assert_called_once_with(name="research_digest")
