@@ -140,6 +140,7 @@ def test_revised_shorter_pdf_removes_obsolete_chroma_chunks(make_settings, tmp_p
     settings = make_settings(
         chroma_persist_dir=tmp_path / "chromadb",
         chroma_collection="int_revision",
+        chroma_partitioning_enabled=False,
         ingestion_ledger_path=tmp_path / "ledger.db",
         pipeline_ingest_subprocess=False,
         pipeline_ingest_workers=1,
@@ -191,6 +192,7 @@ def test_subprocess_isolation_persists_chroma_and_ledger_durably(make_settings, 
     settings = make_settings(
         chroma_persist_dir=tmp_path / "chromadb",
         chroma_collection="int_subprocess",
+        chroma_partitioning_enabled=False,
         ingestion_ledger_path=tmp_path / "ledger.db",
         pipeline_ingest_subprocess=True,
         pipeline_ingest_workers=2,
