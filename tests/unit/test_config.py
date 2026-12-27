@@ -93,3 +93,15 @@ def test_resolved_chroma_partitions_dir_follows_symlink(tmp_path):
 
     s = Settings(_env_file=None, llm_api_key="test-key", chroma_persist_dir=link)
     assert s.resolved_chroma_partitions_dir == tank_dir.resolve() / "chromadb_partitions"
+
+
+def test_empty_chroma_partitions_dir_treated_as_none(tmp_path):
+    for raw in ("", "   "):
+        s = Settings(
+            _env_file=None,
+            llm_api_key="test-key",
+            chroma_persist_dir=tmp_path / "chromadb",
+            chroma_partitions_dir=raw,
+        )
+        assert s.chroma_partitions_dir is None
+        assert s.resolved_chroma_partitions_dir == (tmp_path / "chromadb_partitions").resolve()
