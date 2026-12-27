@@ -47,6 +47,7 @@ def _settings(make_settings, tmp_path, **overrides):
     defaults = {
         "ingestion_ledger_path": tmp_path / "ledger.db",
         "chroma_persist_dir": tmp_path / "chroma",
+        "chroma_partitioning_enabled": False,
         "pipeline_ingest_subprocess": False,
         "pipeline_ingest_workers": 2,
     }
@@ -497,3 +498,202 @@ def test_ingest_papers_subprocess_redacts_secrets_from_manifest(mock_run, make_s
     assert serialized["smtp_password"] == ""
     assert serialized["huggingface_token"] == ""
     assert serialized["openalex_api_key"] == ""
+
+
+@patch("digest_pipeline.ingest.active_partition_name", return_value="2026-12")
+@patch("digest_pipeline.ingest.store_chunks")
+@patch("digest_pipeline.ingest.chunk_text_with_stats")
+@patch("digest_pipeline.ingest._get_chunker")
+@patch("digest_pipeline.ingest.get_minilm_token_counter")
+@patch("digest_pipeline.ingest.PersistentMiniLMEmbedder")
+@patch("digest_pipeline.ingest.check_existing_papers", return_value={})
+@patch("digest_pipeline.ingest._get_collection")
+def test_partitioned_ingestion_routes_to_monthly_dir_and_records_partition(
+    mock_get_coll,
+    mock_check,
+    mock_emb_cls,
+    mock_tok,
+    mock_chunker,
+    mock_chunk_stats,
+    mock_store,
+    mock_part_name,
+    make_settings,
+    tmp_path,
+):
+    settings = _settings(make_settings, tmp_path, chroma_partitioning_enabled=True)
+    p = _make_paper("2612.00801", abstract="Partitioned text")
+    mock_emb = MagicMock()
+    mock_emb.warmup.return_value = 0.01
+    mock_emb.embed.return_value = [[0.1] * 384]
+    mock_emb_cls.return_value = mock_emb
+    mock_chunk_stats.return_value = ([TextChunk("c0", 0)], 1)
+
+    result = ingest_papers_in_process([p], settings)
+
+    assert result.processed_papers == [p]
+    expected_dir = (tmp_path / "chromadb_partitions").resolve() / "2026-12"
+    mock_get_coll.assert_called_once_with(settings, persist_dir=expected_dir)
+    with IngestionLedger(settings.ingestion_ledger_path) as ledger:
+        rec = ledger.get("2612.00801")
+        assert rec is not None
+        assert rec.partition == "2026-12"
+
+
+@patch("digest_pipeline.ingest.active_partition_name", return_value="2027-01")
+@patch("digest_pipeline.ingest.delete_ids")
+@patch("digest_pipeline.ingest.store_chunks")
+@patch("digest_pipeline.ingest.chunk_text_with_stats")
+@patch("digest_pipeline.ingest._get_chunker")
+@patch("digest_pipeline.ingest.get_minilm_token_counter")
+@patch("digest_pipeline.ingest.PersistentMiniLMEmbedder")
+@patch("digest_pipeline.ingest._get_collection")
+def test_cross_month_revision_deletes_from_prior_monthly_partition(
+    mock_get_coll,
+    mock_emb_cls,
+    mock_tok,
+    mock_chunker,
+    mock_chunk_stats,
+    mock_store,
+    mock_del,
+    mock_part_name,
+    make_settings,
+    tmp_path,
+):
+    settings = _settings(make_settings, tmp_path, chroma_partitioning_enabled=True)
+    prior_dir = (tmp_path / "chromadb_partitions").resolve() / "2026-12"
+    prior_dir.mkdir(parents=True)
+    active_coll, prior_coll = MagicMock(), MagicMock()
+    mock_get_coll.side_effect = [active_coll, prior_coll]
+
+    p = _make_paper("2612.00802", abstract="Revised in Jan")
+    mock_emb = MagicMock()
+    mock_emb.warmup.return_value = 0.01
+    mock_emb.embed.return_value = [[0.1] * 384]
+    mock_emb_cls.return_value = mock_emb
+    mock_chunk_stats.return_value = ([TextChunk("c0", 0)], 1)
+
+    with IngestionLedger(settings.ingestion_ledger_path) as ledger:
+        ledger.upsert(
+            canonical_paper_id="2612.00802",
+            storage_paper_id="2612.00802",
+            source="arxiv",
+            content_fingerprint="abstract:old",
+            chunker_version="chonkie_minilm_v2:t220:m250",
+            embedder_version="onnx_mini_lm_l6_v2:256",
+            chunk_count=3,
+            status="stored",
+            partition="2026-12",
+        )
+
+    result = ingest_papers_in_process([p], settings)
+
+    assert result.processed_papers == [p]
+    mock_del.assert_called_once_with(
+        ["2612.00802_chunk_0", "2612.00802_chunk_1", "2612.00802_chunk_2"],
+        prior_coll,
+    )
+    with IngestionLedger(settings.ingestion_ledger_path) as ledger:
+        assert ledger.get("2612.00802").partition == "2027-01"
+
+
+@patch("digest_pipeline.ingest.active_partition_name", return_value="2026-12")
+@patch("digest_pipeline.ingest.delete_ids")
+@patch("digest_pipeline.ingest.store_chunks")
+@patch("digest_pipeline.ingest.chunk_text_with_stats")
+@patch("digest_pipeline.ingest._get_chunker")
+@patch("digest_pipeline.ingest.get_minilm_token_counter")
+@patch("digest_pipeline.ingest.PersistentMiniLMEmbedder")
+@patch("digest_pipeline.ingest._get_collection")
+def test_legacy_partition_revision_never_opens_legacy(
+    mock_get_coll,
+    mock_emb_cls,
+    mock_tok,
+    mock_chunker,
+    mock_chunk_stats,
+    mock_store,
+    mock_del,
+    mock_part_name,
+    make_settings,
+    tmp_path,
+):
+    settings = _settings(make_settings, tmp_path, chroma_partitioning_enabled=True)
+    p = _make_paper("2612.00803", abstract="Revised legacy paper")
+    mock_emb = MagicMock()
+    mock_emb.warmup.return_value = 0.01
+    mock_emb.embed.return_value = [[0.1] * 384]
+    mock_emb_cls.return_value = mock_emb
+    mock_chunk_stats.return_value = ([TextChunk("c0", 0)], 1)
+
+    with IngestionLedger(settings.ingestion_ledger_path) as ledger:
+        ledger.upsert(
+            canonical_paper_id="2612.00803",
+            storage_paper_id="2612.00803",
+            source="arxiv",
+            content_fingerprint="abstract:old",
+            chunker_version="chonkie_minilm_v2:t220:m250",
+            embedder_version="onnx_mini_lm_l6_v2:256",
+            chunk_count=5,
+            status="stored",
+            partition="legacy",
+        )
+
+    result = ingest_papers_in_process([p], settings)
+
+    assert result.processed_papers == [p]
+    # Only the active monthly partition was opened; legacy was never opened or deleted from.
+    assert mock_get_coll.call_count == 1
+    mock_del.assert_not_called()
+    with IngestionLedger(settings.ingestion_ledger_path) as ledger:
+        assert ledger.get("2612.00803").partition == "2026-12"
+
+
+@patch("digest_pipeline.ingest.active_partition_name", return_value="2027-01")
+@patch("digest_pipeline.ingest.delete_ids", side_effect=RuntimeError("prior disk busy"))
+@patch("digest_pipeline.ingest.store_chunks")
+@patch("digest_pipeline.ingest.chunk_text_with_stats")
+@patch("digest_pipeline.ingest._get_chunker")
+@patch("digest_pipeline.ingest.get_minilm_token_counter")
+@patch("digest_pipeline.ingest.PersistentMiniLMEmbedder")
+@patch("digest_pipeline.ingest._get_collection")
+def test_cross_month_revision_prior_delete_error_still_commits_new_partition(
+    mock_get_coll,
+    mock_emb_cls,
+    mock_tok,
+    mock_chunker,
+    mock_chunk_stats,
+    mock_store,
+    mock_del,
+    mock_part_name,
+    make_settings,
+    tmp_path,
+):
+    settings = _settings(make_settings, tmp_path, chroma_partitioning_enabled=True)
+    prior_dir = (tmp_path / "chromadb_partitions").resolve() / "2026-12"
+    prior_dir.mkdir(parents=True)
+    mock_get_coll.side_effect = [MagicMock(), MagicMock()]
+
+    p = _make_paper("2612.00804", abstract="Revised despite prior busy")
+    mock_emb = MagicMock()
+    mock_emb.warmup.return_value = 0.01
+    mock_emb.embed.return_value = [[0.1] * 384]
+    mock_emb_cls.return_value = mock_emb
+    mock_chunk_stats.return_value = ([TextChunk("c0", 0)], 1)
+
+    with IngestionLedger(settings.ingestion_ledger_path) as ledger:
+        ledger.upsert(
+            canonical_paper_id="2612.00804",
+            storage_paper_id="2612.00804",
+            source="arxiv",
+            content_fingerprint="abstract:old",
+            chunker_version="chonkie_minilm_v2:t220:m250",
+            embedder_version="onnx_mini_lm_l6_v2:256",
+            chunk_count=2,
+            status="stored",
+            partition="2026-12",
+        )
+
+    result = ingest_papers_in_process([p], settings)
+
+    assert result.processed_papers == [p]
+    with IngestionLedger(settings.ingestion_ledger_path) as ledger:
+        assert ledger.get("2612.00804").partition == "2027-01"

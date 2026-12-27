@@ -52,6 +52,11 @@ from digest_pipeline.ingestion_ledger import (
     compute_content_fingerprint,
     is_record_current,
 )
+from digest_pipeline.partitions import (
+    LEGACY_PARTITION,
+    active_partition_name,
+    partition_path,
+)
 from digest_pipeline.vectorstore import (
     VectorStoreError,
     _get_collection,
@@ -141,12 +146,60 @@ def _reconcile_obsolete_chunks(
     new_status: str,
     prior: IngestionRecord | None,
     collection: chromadb.Collection,
+    active_partition: str,
+    settings: Settings,
+    prior_collections: dict[str, chromadb.Collection],
 ) -> None:
     """Delete stale ChromaDB document IDs after a replacement upsert has succeeded."""
     if prior is None:
         return
 
     old_id = prior.storage_paper_id
+
+    if prior.partition != active_partition:
+        if prior.partition == LEGACY_PARTITION:
+            logger.debug(
+                "Skipping legacy partition cleanup for revised paper %s (now in %s).",
+                paper_id,
+                active_partition,
+            )
+            return
+
+        try:
+            prior_dir = partition_path(prior.partition, settings)
+            if not prior_dir.exists():
+                logger.debug(
+                    "Prior partition directory %s missing for revised paper %s; skipping cleanup.",
+                    prior_dir,
+                    paper_id,
+                )
+                return
+
+            prior_coll = prior_collections.get(prior.partition)
+            if prior_coll is None:
+                prior_coll = _get_collection(settings, persist_dir=prior_dir)
+                prior_collections[prior.partition] = prior_coll
+
+            if prior.status == "unparseable":
+                delete_ids([f"{old_id}_unparseable"], prior_coll)
+            elif prior.status == "stored":
+                if prior.chunk_count is not None:
+                    delete_ids(
+                        [f"{old_id}_chunk_{i}" for i in range(prior.chunk_count)],
+                        prior_coll,
+                    )
+                else:
+                    _delete_probed_chunks(old_id, start_index=0, collection=prior_coll)
+        except Exception:
+            logger.warning(
+                "Failed to delete obsolete chunks for paper %s from prior partition %s; "
+                "proceeding with ledger update to %s.",
+                paper_id,
+                prior.partition,
+                active_partition,
+                exc_info=True,
+            )
+        return
 
     if new_status == "stored":
         if prior.status == "unparseable":
@@ -363,6 +416,13 @@ def ingest_papers_in_process(papers: list[Paper], settings: Settings) -> Ingesti
     if not papers:
         return IngestionResult(processed_papers=[], stats=stats)
 
+    if settings.chroma_partitioning_enabled:
+        active_partition = active_partition_name()
+        active_dir = partition_path(active_partition, settings)
+    else:
+        active_partition = LEGACY_PARTITION
+        active_dir = settings.chroma_persist_dir
+
     active_chunker_ver = chunker_version(
         settings.chunk_target_tokens,
         settings.chunk_max_tokens,
@@ -423,21 +483,24 @@ def ingest_papers_in_process(papers: list[Paper], settings: Settings) -> Ingesti
             stats.processed = len(processed)
             stats.wall_s = time.monotonic() - t_start
             logger.info(
-                "Ingestion pre-check: total=%d ledger_hits=%d chroma_backfills=0 "
+                "Ingestion pre-check: partition=%s total=%d ledger_hits=%d chroma_backfills=0 "
                 "revisions=0 to_ingest=0",
+                active_partition,
                 stats.total,
                 stats.skipped_ledger,
             )
             logger.info(
-                "Ingestion complete: processed=%d newly_ingested=0 skipped_ledger=%d "
+                "Ingestion complete: partition=%s processed=%d newly_ingested=0 skipped_ledger=%d "
                 "skipped_chroma=0 unparseable=0 failed=0 total_chunks=0 wall_s=%.2f",
+                active_partition,
                 stats.processed,
                 stats.skipped_ledger,
                 stats.wall_s,
             )
             return IngestionResult(processed_papers=processed, stats=stats)
 
-        collection = _get_collection(settings)
+        collection = _get_collection(settings, persist_dir=active_dir)
+        prior_collections: dict[str, chromadb.Collection] = {}
 
         work_items: list[_WorkItem] = list(revisions)
         if ledger_misses:
@@ -457,6 +520,7 @@ def ingest_papers_in_process(papers: list[Paper], settings: Settings) -> Ingesti
                         embedder_version=EMBEDDER_VERSION,
                         chunk_count=None if chroma_status == "stored" else 0,
                         status=chroma_status,
+                        partition=active_partition,
                     )
                     stats.skipped_chroma += 1
                     if chroma_status == "stored":
@@ -472,8 +536,9 @@ def ingest_papers_in_process(papers: list[Paper], settings: Settings) -> Ingesti
                     )
 
         logger.info(
-            "Ingestion pre-check: total=%d ledger_hits=%d chroma_backfills=%d "
+            "Ingestion pre-check: partition=%s total=%d ledger_hits=%d chroma_backfills=%d "
             "revisions=%d to_ingest=%d",
+            active_partition,
             stats.total,
             stats.skipped_ledger,
             stats.skipped_chroma,
@@ -485,8 +550,9 @@ def ingest_papers_in_process(papers: list[Paper], settings: Settings) -> Ingesti
             stats.processed = len(processed)
             stats.wall_s = time.monotonic() - t_start
             logger.info(
-                "Ingestion complete: processed=%d newly_ingested=0 skipped_ledger=%d "
+                "Ingestion complete: partition=%s processed=%d newly_ingested=0 skipped_ledger=%d "
                 "skipped_chroma=%d unparseable=0 failed=0 total_chunks=0 wall_s=%.2f",
+                active_partition,
                 stats.processed,
                 stats.skipped_ledger,
                 stats.skipped_chroma,
@@ -566,6 +632,9 @@ def ingest_papers_in_process(papers: list[Paper], settings: Settings) -> Ingesti
                             new_status="unparseable",
                             prior=item.work.prior_record,
                             collection=collection,
+                            active_partition=active_partition,
+                            settings=settings,
+                            prior_collections=prior_collections,
                         )
                         ledger.upsert(
                             canonical_paper_id=item.work.canonical_id,
@@ -576,6 +645,7 @@ def ingest_papers_in_process(papers: list[Paper], settings: Settings) -> Ingesti
                             embedder_version=EMBEDDER_VERSION,
                             chunk_count=0,
                             status="unparseable",
+                            partition=active_partition,
                         )
                         stats.unparseable += 1
                         total_s = item.extract_s + item.chunk_s + embed_s + upsert_s
@@ -618,6 +688,9 @@ def ingest_papers_in_process(papers: list[Paper], settings: Settings) -> Ingesti
                             new_status="stored",
                             prior=item.work.prior_record,
                             collection=collection,
+                            active_partition=active_partition,
+                            settings=settings,
+                            prior_collections=prior_collections,
                         )
                         ledger.upsert(
                             canonical_paper_id=item.work.canonical_id,
@@ -628,6 +701,7 @@ def ingest_papers_in_process(papers: list[Paper], settings: Settings) -> Ingesti
                             embedder_version=EMBEDDER_VERSION,
                             chunk_count=len(item.chunks),
                             status="stored",
+                            partition=active_partition,
                         )
                         processed.append(paper)
                         stats.newly_ingested += 1
@@ -675,8 +749,9 @@ def ingest_papers_in_process(papers: list[Paper], settings: Settings) -> Ingesti
     stats.processed = len(processed)
     stats.wall_s = time.monotonic() - t_start
     logger.info(
-        "Ingestion complete: processed=%d newly_ingested=%d skipped_ledger=%d "
+        "Ingestion complete: partition=%s processed=%d newly_ingested=%d skipped_ledger=%d "
         "skipped_chroma=%d unparseable=%d failed=%d total_chunks=%d wall_s=%.2f",
+        active_partition,
         stats.processed,
         stats.newly_ingested,
         stats.skipped_ledger,
