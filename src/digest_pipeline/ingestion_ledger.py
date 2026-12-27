@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from typing_extensions import Self
 
 LEGACY_CHUNKER_VERSION = "legacy"
+DEFAULT_PARTITION = "legacy"
 
 _VERSION_SUFFIX_RE = re.compile(r"v\d+$")
 _HASH_CHUNK_BYTES = 65_536
@@ -42,6 +43,7 @@ class IngestionRecord:
     status: str
     ingested_at: str
     updated_at: str
+    partition: str = DEFAULT_PARTITION
 
 
 def canonicalize_paper_id(paper_id: str, source: str = "arxiv") -> str:
@@ -118,10 +120,18 @@ class IngestionLedger:
                 chunk_count         INTEGER,
                 status              TEXT NOT NULL,
                 ingested_at         TEXT NOT NULL,
-                updated_at          TEXT NOT NULL
+                updated_at          TEXT NOT NULL,
+                partition           TEXT NOT NULL DEFAULT 'legacy'
             )
             """
         )
+        cols = {
+            row[1] for row in self._conn.execute("PRAGMA table_info(ingested_papers)").fetchall()
+        }
+        if "partition" not in cols:
+            self._conn.execute(
+                f"ALTER TABLE ingested_papers ADD COLUMN partition TEXT NOT NULL DEFAULT '{DEFAULT_PARTITION}'"
+            )
         self._conn.commit()
 
     def __enter__(self) -> Self:
@@ -146,6 +156,7 @@ class IngestionLedger:
             status=row[7],
             ingested_at=row[8],
             updated_at=row[9],
+            partition=row[10],
         )
 
     def get(self, canonical_paper_id: str) -> IngestionRecord | None:
@@ -153,7 +164,7 @@ class IngestionLedger:
             """
             SELECT canonical_paper_id, storage_paper_id, source,
                    content_fingerprint, chunker_version, embedder_version,
-                   chunk_count, status, ingested_at, updated_at
+                   chunk_count, status, ingested_at, updated_at, partition
             FROM ingested_papers
             WHERE canonical_paper_id = ?
             """,
@@ -174,7 +185,7 @@ class IngestionLedger:
                 f"""
                 SELECT canonical_paper_id, storage_paper_id, source,
                        content_fingerprint, chunker_version, embedder_version,
-                       chunk_count, status, ingested_at, updated_at
+                       chunk_count, status, ingested_at, updated_at, partition
                 FROM ingested_papers
                 WHERE canonical_paper_id IN ({placeholders})
                 """,
@@ -196,6 +207,7 @@ class IngestionLedger:
         embedder_version: str,
         chunk_count: int | None,
         status: str,
+        partition: str = DEFAULT_PARTITION,
     ) -> IngestionRecord:
         now = datetime.now(timezone.utc).isoformat()
         existing = self.get(canonical_paper_id)
@@ -206,8 +218,8 @@ class IngestionLedger:
             INSERT INTO ingested_papers (
                 canonical_paper_id, storage_paper_id, source,
                 content_fingerprint, chunker_version, embedder_version,
-                chunk_count, status, ingested_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                chunk_count, status, ingested_at, updated_at, partition
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(canonical_paper_id) DO UPDATE SET
                 storage_paper_id = excluded.storage_paper_id,
                 source = excluded.source,
@@ -216,7 +228,8 @@ class IngestionLedger:
                 embedder_version = excluded.embedder_version,
                 chunk_count = excluded.chunk_count,
                 status = excluded.status,
-                updated_at = excluded.updated_at
+                updated_at = excluded.updated_at,
+                partition = excluded.partition
             """,
             (
                 canonical_paper_id,
@@ -229,6 +242,7 @@ class IngestionLedger:
                 status,
                 ingested_at,
                 now,
+                partition,
             ),
         )
         self._conn.commit()
@@ -243,4 +257,5 @@ class IngestionLedger:
             status=status,
             ingested_at=ingested_at,
             updated_at=now,
+            partition=partition,
         )

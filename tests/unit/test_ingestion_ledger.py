@@ -1,5 +1,6 @@
 """Tests for the independent SQLite ingestion ledger."""
 
+import sqlite3
 from datetime import datetime, timezone
 
 from digest_pipeline.fetcher import Paper
@@ -157,3 +158,88 @@ def test_is_record_current_does_not_downgrade_stored_pdf_to_abstract(tmp_path):
     assert is_record_current(
         stored_pdf, fingerprint="abstract:xyz", chunker_version="v2", embedder_version="e1"
     )
+
+
+def test_ledger_stores_and_updates_partition(tmp_path):
+    db = tmp_path / "ledger.db"
+    with IngestionLedger(db) as ledger:
+        rec = ledger.upsert(
+            canonical_paper_id="2612.00001",
+            storage_paper_id="2612.00001",
+            source="arxiv",
+            content_fingerprint="pdf:1",
+            chunker_version="v2",
+            embedder_version="e1",
+            chunk_count=10,
+            status="stored",
+            partition="2026-12",
+        )
+        assert rec.partition == "2026-12"
+
+        updated = ledger.upsert(
+            canonical_paper_id="2612.00001",
+            storage_paper_id="2612.00001",
+            source="arxiv",
+            content_fingerprint="pdf:2",
+            chunker_version="v2",
+            embedder_version="e1",
+            chunk_count=8,
+            status="stored",
+            partition="2027-01",
+        )
+        assert updated.partition == "2027-01"
+
+    with IngestionLedger(db) as reopened:
+        loaded = reopened.get("2612.00001")
+        assert loaded is not None
+        assert loaded.partition == "2027-01"
+
+
+def test_ledger_migrates_existing_db_without_partition_column(tmp_path):
+    db = tmp_path / "legacy_ledger.db"
+    conn = sqlite3.connect(str(db))
+    conn.execute(
+        """
+        CREATE TABLE ingested_papers (
+            canonical_paper_id  TEXT PRIMARY KEY,
+            storage_paper_id    TEXT NOT NULL,
+            source              TEXT NOT NULL,
+            content_fingerprint TEXT NOT NULL,
+            chunker_version     TEXT NOT NULL,
+            embedder_version    TEXT NOT NULL,
+            chunk_count         INTEGER,
+            status              TEXT NOT NULL,
+            ingested_at         TEXT NOT NULL,
+            updated_at          TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        INSERT INTO ingested_papers VALUES (
+            '2612.37828', '2612.37828', 'arxiv', 'pdf:old', 'v2', 'e1', 66,
+            'stored', '2026-12-24T12:00:00+00:00', '2026-12-24T12:00:00+00:00'
+        )
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    with IngestionLedger(db) as ledger:
+        existing = ledger.get("2612.37828")
+        assert existing is not None
+        assert existing.partition == "legacy"
+        assert existing.chunk_count == 66
+
+        new_rec = ledger.upsert(
+            canonical_paper_id="2612.99999",
+            storage_paper_id="2612.99999",
+            source="arxiv",
+            content_fingerprint="pdf:new",
+            chunker_version="v2",
+            embedder_version="e1",
+            chunk_count=12,
+            status="stored",
+            partition="2026-12",
+        )
+        assert new_rec.partition == "2026-12"

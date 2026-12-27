@@ -60,3 +60,48 @@ def test_ingestion_settings_validation_rejects_invalid_bounds():
         Settings(**base, chunk_max_tokens=0)
     with pytest.raises(ValidationError):
         Settings(**base, pipeline_ingest_queue_size=-1)
+
+
+def test_chroma_partitioning_defaults_and_override(tmp_path):
+    s = Settings(
+        _env_file=None,
+        llm_api_key="test-key",
+        chroma_persist_dir=tmp_path / "chromadb",
+    )
+    assert s.chroma_partitioning_enabled is True
+    assert s.chroma_partitions_dir is None
+    assert s.resolved_chroma_partitions_dir == (tmp_path / "chromadb_partitions").resolve()
+
+    explicit = tmp_path / "custom_parts"
+    s2 = Settings(
+        _env_file=None,
+        llm_api_key="test-key",
+        chroma_persist_dir=tmp_path / "chromadb",
+        chroma_partitions_dir=explicit,
+    )
+    assert s2.resolved_chroma_partitions_dir == explicit
+
+
+def test_resolved_chroma_partitions_dir_follows_symlink(tmp_path):
+    tank_dir = tmp_path / "tank" / "Daylight-know-data"
+    target = tank_dir / "chromadb"
+    target.mkdir(parents=True)
+    local_data = tmp_path / "repo" / "data"
+    local_data.mkdir(parents=True)
+    link = local_data / "chromadb"
+    link.symlink_to(target)
+
+    s = Settings(_env_file=None, llm_api_key="test-key", chroma_persist_dir=link)
+    assert s.resolved_chroma_partitions_dir == tank_dir.resolve() / "chromadb_partitions"
+
+
+def test_empty_chroma_partitions_dir_treated_as_none(tmp_path):
+    for raw in ("", "   "):
+        s = Settings(
+            _env_file=None,
+            llm_api_key="test-key",
+            chroma_persist_dir=tmp_path / "chromadb",
+            chroma_partitions_dir=raw,
+        )
+        assert s.chroma_partitions_dir is None
+        assert s.resolved_chroma_partitions_dir == (tmp_path / "chromadb_partitions").resolve()

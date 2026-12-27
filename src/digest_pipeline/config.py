@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,6 +35,23 @@ class Settings(BaseSettings):
     # ── ChromaDB ────────────────────────────────────────────────
     chroma_persist_dir: Path = Field(default=Path("./data/chromadb"))
     chroma_collection: str = Field(default="research_digest")
+    chroma_partitioning_enabled: bool = Field(default=True)
+    chroma_partitions_dir: Path | None = Field(default=None)
+
+    @field_validator("chroma_partitions_dir", mode="before")
+    @classmethod
+    def _empty_chroma_partitions_dir_as_none(cls, v: object) -> object:
+        """Treat empty or whitespace-only string overrides as unset (None)."""
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+    @property
+    def resolved_chroma_partitions_dir(self) -> Path:
+        """Resolve monthly ChromaDB partitions directory, following any symlink on ``chroma_persist_dir``."""
+        if self.chroma_partitions_dir is not None:
+            return self.chroma_partitions_dir
+        return self.chroma_persist_dir.resolve().parent / "chromadb_partitions"
 
     # ── Email / SMTP ────────────────────────────────────────────
     smtp_host: str = Field(default="smtp.gmail.com")
